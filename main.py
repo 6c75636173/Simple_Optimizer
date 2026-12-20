@@ -3,7 +3,7 @@ RAM Optimizer - optimiseur de mémoire Windows orienté STABILITÉ.
 
 Installation :   pip install psutil pystray pillow
 Lancement :      python ram_optimizer.py   (demande tout seul les droits admin via UAC)
-Onglets :        Mémoire (libération de RAM) | Démarrage (apps + services) | Tweaks (façon WinUtil)
+Onglets :        Mémoire | Analyse | Historique | Démarrage | Tweaks | Applications | Nettoyage | Diagnostic
 Persistance :    fermer la fenêtre = réduction dans la zone de notification ;
                  case "Lancer au démarrage de Windows" = tâche planifiée admin (sans UAC).
 
@@ -17,18 +17,21 @@ Ce que fait l'outil :
 """
 import ctypes
 import ctypes.wintypes as wt
+import datetime
+import fnmatch
 import json
 import os
 import queue
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
 import threading
 import time
 import tkinter as tk
-from collections import defaultdict
+from collections import Counter, defaultdict
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 import psutil
@@ -241,7 +244,7 @@ def snapshot():
     return groups
 
 
-def free_memory(spare: set, use_spare: bool):
+def free_memory(spare: set, use_spare: bool, min_mb: int = MIN_TRIM_MB):
     before = psutil.virtual_memory().available
     trimmed = 0
     me = os.getpid()
@@ -253,7 +256,7 @@ def free_memory(spare: set, use_spare: bool):
                 continue
             if use_spare and name in spare:
                 continue
-            if mi.rss < MIN_TRIM_MB * 1024 * 1024:
+            if mi.rss < min_mb * 1024 * 1024:
                 continue
             if trim_process(p.info["pid"]):
                 trimmed += 1
@@ -266,7 +269,13 @@ def free_memory(spare: set, use_spare: bool):
 
 
 def fmt(b):
-    return f"{b / 1024 ** 3:.2f} Go" if b >= 1024 ** 3 else f"{b / 1024 ** 2:.0f} Mo"
+    if b >= 1024 ** 3:
+        return f"{b / 1024 ** 3:.2f} Go"
+    if b >= 1024 ** 2:
+        return f"{b / 1024 ** 2:.0f} Mo"
+    if b >= 1024:
+        return f"{b / 1024:.0f} Ko"
+    return f"{int(b)} o"
 
 
 # ----------------------------------------------------------------------------
@@ -380,7 +389,8 @@ OPT_WORDS = ("discord", "spotify", "steam", "epic", "teams", "onedrive", "adobe"
              "githubdesktop", "github desktop", "armoury", "asus", "glass", "ccleaner", "opera",
              "brave", "zoom", "slack", "whatsapp", "telegram", "battle.net", "ubisoft", "uplay",
              "riot", "logitech", "razer", "corsair", "icue", "dropbox", "google drive", "updater",
-             "update", "overlay")
+             "update", "overlay", "microsoftedgeautolaunch", "msedge", "jusched", "utorrent",
+             "bittorrent", "itunes", "quicktime", "acrotray", "yourphone", "phone link", "cortana")
 
 
 def exe_name(cmd):
@@ -394,12 +404,12 @@ def exe_name(cmd):
     return os.path.basename(path).lower()
 
 
-def hint(e):
+def hint(e, profile="dev"):
     s = (e["name"] + " " + e["cmd"]).lower()
     if any(w in s for w in KEEP_WORDS):
         return "À garder"
     if any(w in s for w in DEV_WORDS):
-        return "Dev (à la demande)"
+        return "Optionnel" if profile == "user" else "Dev (à la demande)"
     if any(w in s for w in OPT_WORDS):
         return "Optionnel"
     return ""
@@ -421,7 +431,7 @@ def set_approved(root, path, name, enabled):
     reg_set(root, path, name, data, winreg.REG_BINARY)
 
 
-def collect_startup(svc_orig):
+def collect_startup(svc_orig, profile="dev"):
     by_proc = {n.lower(): g["rss"] for n, g in snapshot().items()}
     entries = []
     for label, root, path, aroot, apath in REG_SOURCES:
@@ -472,7 +482,7 @@ def collect_startup(svc_orig):
     except Exception:
         pass
     for e in entries:
-        e["hint"] = hint(e)
+        e["hint"] = hint(e, profile)
     entries.sort(key=lambda e: (-e["ram"], e["name"].lower()))
     return entries
 
@@ -496,15 +506,28 @@ def set_entry(e, enabled, svc_orig):
 
 
 # ---- tweaks -------------------------------------------------------------------
+RISK = {"safe": "Sûr", "mod": "Modéré", "adv": "Avancé"}
+
+
 class Tweak:
+    # what/win/lose : explications en langage simple (c'est quoi / ce qu'on gagne / ce qu'on perd)
+    # rec : "u" = recommandé utilisateur, "d" = recommandé développeur ("ud" = les deux)
     # regs : (racine, chemin, nom, valeur_appliquée, valeur_d'origine ou None = supprimer)
     # svcs : (nom_du_service, mode_de_restauration)
-    def __init__(self, tid, cat, name, desc, regs=(), svcs=(), cmd_on=None, cmd_off=None,
-                 detect=None, rec=False, reboot=False, explorer=False, warn=""):
-        self.id, self.cat, self.name, self.desc = tid, cat, name, desc
+    def __init__(self, tid, cat, name, what, win, lose, tag, risk="safe", rec="ud",
+                 regs=(), svcs=(), cmd_on=None, cmd_off=None, detect=None,
+                 reboot=False, explorer=False, only=""):
+        self.id, self.cat, self.name = tid, cat, name
+        self.what, self.win, self.lose, self.tag, self.risk, self.rec = what, win, lose, tag, risk, rec
         self.regs, self.svcs = list(regs), list(svcs)
         self.cmd_on, self.cmd_off, self.detect_fn = cmd_on, cmd_off, detect
-        self.rec, self.reboot, self.explorer, self.warn = rec, reboot, explorer, warn
+        self.reboot, self.explorer, self.only = reboot, explorer, only
+
+    def is_rec(self, profile):
+        return ("u" if profile == "user" else "d") in self.rec
+
+    def visible(self, profile):
+        return not (self.only == "d" and profile == "user")
 
     def state(self):
         """True = appliqué, False = non appliqué, None = indisponible."""
@@ -547,86 +570,276 @@ class Tweak:
             run_checked(self.cmd_off)
 
 
+def _lastaccess_disabled():
+    v = reg_get(HKLM, r"SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisableLastAccessUpdate")
+    return v is not None and (v & 1) == 1
+
+
 def build_tweaks():
     ADV = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
     CDM = r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager"
-    cdm_values = ["SystemPaneSuggestionsEnabled", "SubscribedContent-338388Enabled",
-                  "SubscribedContent-338389Enabled", "SubscribedContent-353694Enabled",
+    POL_SYS = r"SOFTWARE\Policies\Microsoft\Windows\System"
+    cdm_values = ["SystemPaneSuggestionsEnabled", "SubscribedContent-338387Enabled",
+                  "SubscribedContent-338388Enabled", "SubscribedContent-338389Enabled",
+                  "SubscribedContent-310093Enabled", "SubscribedContent-353694Enabled",
                   "SubscribedContent-353696Enabled", "SilentInstalledAppsEnabled",
                   "SoftLandingEnabled", "RotatingLockScreenOverlayEnabled", "ContentDeliveryAllowed"]
-    MEM, PRIV, STAB, UI, DEV = ("Mémoire & services", "Confidentialité & télémétrie",
-                                "Stabilité", "Interface", "Confort développeur")
+    MEM, PRIV, STAB = "Libérer de la mémoire (RAM)", "Vie privée et télémétrie", "Stabilité et disque"
+    UI, CONF, DEV, ADVC = ("Fluidité et interface", "Confort et sécurité", "Développeur",
+                           "Avancé (utilisateurs avertis)")
     return [
+        # ------------------------------------------------------------ RAM
         Tweak("sysmain", MEM, "Désactiver SysMain (Superfetch)",
-              "Arrête le préchargement des applications en RAM. Utile sur SSD, à éviter sur disque dur mécanique.",
-              svcs=[("SysMain", "auto")], rec=True,
-              warn="Déconseillé si votre disque système est un disque dur (HDD)."),
-        Tweak("wsearch", MEM, "Désactiver l'indexation Windows Search",
-              "Supprime l'indexeur (SearchIndexer.exe) qui relit vos dossiers, node_modules compris. "
-              "La recherche du menu Démarrer devient plus lente.",
-              svcs=[("WSearch", "delayed-auto")],
-              warn="La recherche de fichiers du menu Démarrer sera plus lente."),
-        Tweak("bgapps", MEM, "Désactiver les applications en arrière-plan",
-              "Empêche les applications du Store de tourner en tâche de fond (stratégie système).",
-              regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\Windows\AppPrivacy", "LetAppsRunInBackground", 2, None)],
-              rec=True, warn="Les applications du Store ne recevront plus de notifications en arrière-plan."),
-        Tweak("widgets", MEM, "Désactiver Widgets / Actualités",
-              "Coupe le panneau Widgets et ses processus WebView associés.",
-              regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests", 0, None)],
-              rec=True, explorer=True),
-        Tweak("gamedvr", MEM, "Désactiver Xbox Game Bar / capture (Game DVR)",
-              "Supprime la capture vidéo en arrière-plan, gourmande en RAM et GPU.",
+              "SysMain devine quelles applications vous allez ouvrir et les charge d'avance en mémoire. "
+              "C'était utile avec les anciens disques durs ; sur un SSD, c'est du travail inutile qui occupe de la RAM.",
+              "Plus de RAM libre et moins d'activité disque en arrière-plan.",
+              "Sur un disque dur classique (HDD), vos applications s'ouvriront plus lentement.",
+              "RAM", risk="mod", svcs=[("SysMain", "auto")]),
+        Tweak("wsearch", MEM, "Désactiver l'indexation de la recherche (Windows Search)",
+              "Windows parcourt en permanence vos fichiers pour construire un index, afin que la recherche du menu "
+              "Démarrer soit rapide. Ce travail consomme de la RAM et du disque.",
+              "Moins de RAM et de disque utilisés en arrière-plan, surtout si vous avez beaucoup de fichiers.",
+              "La recherche de fichiers (menu Démarrer, Explorateur) devient plus lente.",
+              "RAM", risk="mod", rec="d", svcs=[("WSearch", "delayed-auto")]),
+        Tweak("bgapps", MEM, "Bloquer les applications en arrière-plan",
+              "Beaucoup d'applications du Microsoft Store (Météo, Cartes, Mail, Photos…) continuent de tourner "
+              "en cachette même quand vous ne les utilisez pas.",
+              "Moins de processus invisibles : moins de RAM et de batterie consommées.",
+              "Ces applications n'affichent plus de notifications tant que vous ne les ouvrez pas.",
+              "RAM", risk="mod",
+              regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\Windows\AppPrivacy", "LetAppsRunInBackground", 2, None)]),
+        Tweak("widgets", MEM, "Supprimer le panneau Widgets / Actualités",
+              "Le panneau météo et actualités de la barre des tâches charge un navigateur caché (WebView) "
+              "qui reste en mémoire en permanence.",
+              "Libère de la RAM et supprime les processus msedgewebview2 associés.",
+              "Plus de météo ni d'actualités en un clic dans la barre des tâches.",
+              "RAM", explorer=True,
+              regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests", 0, None)]),
+        Tweak("gamedvr", MEM, "Désactiver l'enregistrement de jeu Xbox (Game DVR)",
+              "Windows peut enregistrer vos parties en arrière-plan pour pouvoir sauvegarder « les 30 dernières "
+              "secondes » à la demande.",
+              "Moins de RAM et de GPU utilisés pendant le jeu.",
+              "Le raccourci Win+G et la sauvegarde des derniers instants ne marchent plus (OBS, NVIDIA ShadowPlay "
+              "et les autres outils continuent de fonctionner).",
+              "RAM",
               regs=[(HKCU, r"System\GameConfigStore", "GameDVR_Enabled", 0, 1),
-                    (HKCU, r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0, 1)],
-              rec=True, warn="Le raccourci Win+G et l'enregistrement de clips ne fonctionneront plus."),
+                    (HKCU, r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0, 1)]),
+        Tweak("svcmisc", MEM, "Arrêter 3 services inutiles (cartes hors-ligne, démo magasin, partage multimédia)",
+              "Trois petits services Windows que presque personne n'utilise : le téléchargement de cartes "
+              "hors-ligne, le mode démonstration des magasins et le partage de vidéos/musiques sur le réseau.",
+              "Quelques processus en moins en arrière-plan.",
+              "Plus de cartes hors-ligne ni de partage multimédia sur votre réseau local.",
+              "RAM", svcs=[("MapsBroker", "delayed-auto"), ("RetailDemo", "demand"), ("WMPNetworkSvc", "demand")]),
+        Tweak("wer", MEM, "Désactiver l'envoi des rapports d'erreurs à Microsoft",
+              "Quand un programme plante, Windows prépare un rapport de plantage et l'envoie à Microsoft.",
+              "Un service et des envois en arrière-plan en moins.",
+              "Microsoft ne reçoit plus vos rapports de plantage. Cela n'affecte pas le fonctionnement du PC.",
+              "RAM", svcs=[("WerSvc", "demand")],
+              regs=[(HKLM, r"SOFTWARE\Microsoft\Windows\Windows Error Reporting", "Disabled", 1, None)]),
+        Tweak("edge", MEM, "Empêcher Edge de rester en mémoire",
+              "Même si vous utilisez un autre navigateur, Microsoft Edge se précharge au démarrage de Windows et "
+              "reste actif en arrière-plan pour s'ouvrir plus vite.",
+              "Libère de la RAM (processus msedge.exe en moins) et allège un peu le démarrage de Windows.",
+              "Edge met une à deux secondes de plus à s'ouvrir, et affiche « géré par votre organisation » "
+              "dans ses paramètres (sans conséquence).",
+              "RAM",
+              regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\Edge", "StartupBoostEnabled", 0, None),
+                    (HKLM, r"SOFTWARE\Policies\Microsoft\Edge", "BackgroundModeEnabled", 0, None)]),
 
-        Tweak("telemetry", PRIV, "Limiter la télémétrie",
-              "Niveau de diagnostic minimal et arrêt du service DiagTrack (suivi et envoi de données).",
-              regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\Windows\DataCollection", "AllowTelemetry", 0, None)],
-              svcs=[("DiagTrack", "auto")], rec=True),
-        Tweak("ads", PRIV, "Supprimer suggestions, publicités et applis préinstallées",
-              "Désactive les suggestions du menu Démarrer, les installations silencieuses d'applications "
-              "et les recommandations.",
+        # ------------------------------------------------------------ vie privée
+        Tweak("telemetry", PRIV, "Limiter la télémétrie (envoi de données à Microsoft)",
+              "Windows envoie régulièrement à Microsoft des informations sur la façon dont vous utilisez votre PC "
+              "et sur les plantages rencontrés.",
+              "Moins de trafic réseau, de processus et de données qui quittent votre PC.",
+              "Rien de visible.",
+              "Vie privée", svcs=[("DiagTrack", "auto"), ("dmwappushservice", "demand")],
+              regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\Windows\DataCollection", "AllowTelemetry", 0, None)]),
+        Tweak("ads", PRIV, "Supprimer publicités et suggestions Windows",
+              "Windows affiche des « suggestions » : applications sponsorisées dans le menu Démarrer, astuces, "
+              "offres, et réinstalle parfois des applis tout seul.",
+              "Un menu Démarrer propre et moins de téléchargements en arrière-plan.",
+              "Rien de visible.",
+              "Vie privée",
               regs=[(HKCU, CDM, v, 0, 1) for v in cdm_values] +
                    [(HKCU, ADV, "Start_IrisRecommendations", 0, 1),
-                    (HKCU, ADV, "ShowSyncProviderNotifications", 0, 1)],
-              rec=True),
-        Tweak("websearch", PRIV, "Désactiver la recherche web (Bing) du menu Démarrer",
-              "La recherche ne contacte plus Internet et ne lance plus de processus de recherche web.",
-              regs=[(HKCU, r"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", 1, None)],
-              rec=True, explorer=True),
+                    (HKCU, ADV, "ShowSyncProviderNotifications", 0, 1),
+                    (HKCU, r"Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement",
+                     "ScoobeSystemSettingEnabled", 0, 1)]),
+        Tweak("websearch", PRIV, "Retirer la recherche Internet (Bing) du menu Démarrer",
+              "Quand vous tapez dans le menu Démarrer, Windows envoie aussi votre texte à Bing.",
+              "Une recherche plus rapide et plus privée, limitée à vos fichiers et applications.",
+              "Les résultats Internet n'apparaissent plus dans le menu Démarrer.",
+              "Vie privée", explorer=True,
+              regs=[(HKCU, r"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", 1, None)]),
+        Tweak("adid", PRIV, "Désactiver l'identifiant publicitaire",
+              "Windows vous attribue un identifiant unique que les applications utilisent pour vous montrer des "
+              "publicités ciblées.",
+              "Moins de pistage publicitaire.",
+              "Les pubs dans les applications restent, mais sont moins personnalisées.",
+              "Vie privée",
+              regs=[(HKCU, r"Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo", "Enabled", 0, 1)]),
+        Tweak("activity", PRIV, "Désactiver l'historique d'activité (Timeline)",
+              "Windows garde la trace des fichiers et applications que vous ouvrez, pour vous les faire retrouver "
+              "sur d'autres appareils.",
+              "Moins de collecte de données et d'écritures sur le disque.",
+              "Vous ne retrouvez plus votre activité passée sur vos autres appareils.",
+              "Vie privée",
+              regs=[(HKLM, POL_SYS, "EnableActivityFeed", 0, None),
+                    (HKLM, POL_SYS, "PublishUserActivities", 0, None),
+                    (HKLM, POL_SYS, "UploadUserActivities", 0, None)]),
+        Tweak("tracking", PRIV, "Ne plus suivre les applications les plus utilisées",
+              "Windows compte quelles applications vous lancez pour remplir la liste « les plus utilisées ».",
+              "Moins de pistage local.",
+              "La liste « Les plus utilisées » du menu Démarrer disparaît.",
+              "Vie privée", regs=[(HKCU, ADV, "Start_TrackProgs", 0, 1)]),
+        Tweak("inputpers", PRIV, "Arrêter la collecte de ce que vous tapez et écrivez",
+              "Windows apprend de votre frappe et de votre écriture manuscrite pour améliorer ses suggestions.",
+              "Moins de données personnelles collectées.",
+              "Les suggestions de mots s'améliorent moins avec le temps.",
+              "Vie privée",
+              regs=[(HKCU, r"Software\Microsoft\Input\TIPC", "Enabled", 0, 1),
+                    (HKCU, r"Software\Microsoft\InputPersonalization", "RestrictImplicitInkCollection", 1, 0),
+                    (HKCU, r"Software\Microsoft\InputPersonalization", "RestrictImplicitTextCollection", 1, 0)]),
+        Tweak("stats", PRIV, "Quitter les programmes de statistiques d'usage (CEIP)",
+              "Programmes d'« amélioration de l'expérience » qui envoient à Microsoft des statistiques sur les "
+              "logiciels installés et leur usage.",
+              "Moins de collecte et de tâches en arrière-plan.",
+              "Rien de visible.",
+              "Vie privée",
+              regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\SQMClient\Windows", "CEIPEnable", 0, None),
+                    (HKLM, r"SOFTWARE\Policies\Microsoft\Windows\AppCompat", "AITEnable", 0, None),
+                    (HKLM, r"SOFTWARE\Policies\Microsoft\Windows\AppCompat", "DisableInventory", 1, None)]),
+        Tweak("feedback", PRIV, "Désactiver les demandes d'avis de Windows",
+              "De temps en temps, Windows affiche une fenêtre pour vous demander votre avis.",
+              "Plus de fenêtres intempestives.",
+              "Rien.",
+              "Vie privée", regs=[(HKCU, r"Software\Microsoft\Siuf\Rules", "NumberOfSIUFInPeriod", 0, None)]),
+        Tweak("speech", PRIV, "Désactiver la reconnaissance vocale en ligne",
+              "La dictée vocale de Windows envoie votre voix aux serveurs de Microsoft pour la transcrire.",
+              "Votre voix n'est plus envoyée sur Internet.",
+              "La dictée vocale en ligne (Win+H) ne fonctionne plus.",
+              "Vie privée", risk="mod", rec="",
+              regs=[(HKCU, r"Software\Microsoft\Speech_OneCore\Settings\OnlineSpeechPrivacy", "HasAccepted", 0, None)]),
+        Tweak("location", PRIV, "Désactiver le service de localisation",
+              "Permet à Windows et aux applications de connaître votre position (Wi-Fi, GPS).",
+              "Plus de vie privée, et un service en moins.",
+              "Météo, cartes et « Localiser mon appareil » ne trouvent plus votre position.",
+              "Vie privée", risk="mod", rec="", svcs=[("lfsvc", "demand")]),
 
+        # ------------------------------------------------------------ stabilité / disque
         Tweak("faststart", STAB, "Désactiver le démarrage rapide",
-              "Chaque arrêt devient un vrai arrêt : RAM et pilotes repartent propres, ce qui évite fuites "
-              "mémoire et bugs persistants. Démarrage un peu plus long.",
-              regs=[(HKLM, r"SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", 0, 1)],
-              rec=True, reboot=True),
-        Tweak("noreboot", STAB, "Pas de redémarrage automatique par Windows Update",
-              "Windows ne redémarre plus la machine tout seul quand une session est ouverte "
-              "(vos serveurs locaux et votre travail sont préservés).",
+              "Quand vous cliquez sur « Arrêter », Windows ne s'éteint pas vraiment : il garde une partie de lui-même "
+              "en mémoire pour redémarrer plus vite. Avec le temps, des erreurs et de la mémoire mal libérée "
+              "s'accumulent.",
+              "Un vrai arrêt à chaque fois : le PC repart propre, avec toute la RAM libre et moins de bugs étranges.",
+              "Le démarrage prend quelques secondes de plus.",
+              "Stabilité", reboot=True,
+              regs=[(HKLM, r"SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", 0, 1)]),
+        Tweak("noreboot", STAB, "Empêcher Windows de redémarrer tout seul",
+              "Après une mise à jour, Windows peut redémarrer votre PC de lui-même, même quand vous travaillez.",
+              "Plus de travail perdu à cause d'un redémarrage surprise.",
+              "C'est à vous de penser à redémarrer pour terminer les mises à jour.",
+              "Stabilité",
               regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU",
-                     "NoAutoRebootWithLoggedOnUsers", 1, None)], rec=True),
+                     "NoAutoRebootWithLoggedOnUsers", 1, None)]),
         Tweak("hibernate", STAB, "Désactiver l'hibernation",
-              "Supprime hiberfil.sys (environ 40 % de la RAM en espace disque). L'hibernation n'est plus possible.",
+              "L'hibernation éteint le PC en copiant tout ce qui est ouvert (applications, documents) dans un gros "
+              "fichier sur le disque, hiberfil.sys. Au rallumage, vous retrouvez tout comme avant. Ce fichier prend "
+              "environ 40 % de la taille de votre RAM.",
+              "Libère plusieurs Go d'espace disque (pas de la RAM, du stockage).",
+              "Plus d'hibernation (la mise en veille normale continue de marcher) et le démarrage rapide est aussi "
+              "désactivé. À éviter sur un portable si vous utilisez l'hibernation.",
+              "Disque", risk="mod", rec="", reboot=True,
               cmd_on=["powercfg", "/h", "off"], cmd_off=["powercfg", "/h", "on"],
-              detect=lambda: reg_get(HKLM, r"SYSTEM\CurrentControlSet\Control\Power", "HibernateEnabled") == 0,
-              reboot=True),
+              detect=lambda: reg_get(HKLM, r"SYSTEM\CurrentControlSet\Control\Power", "HibernateEnabled") == 0),
+        Tweak("drivers", STAB, "Ne plus laisser Windows Update changer vos pilotes",
+              "Windows remplace parfois vos pilotes (carte graphique, Wi-Fi…) par une version générique ou plus "
+              "récente qui peut causer des écrans noirs ou des plantages.",
+              "Moins de plantages après les mises à jour : vous gardez les pilotes qui fonctionnent.",
+              "C'est à vous d'installer les nouveaux pilotes (site de NVIDIA, AMD ou du constructeur du PC).",
+              "Stabilité", risk="mod", rec="",
+              regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate",
+                     "ExcludeWUDriversInQualityUpdate", 1, None)]),
+        Tweak("dopt", STAB, "Arrêter le partage de mises à jour avec d'autres PC",
+              "Par défaut, Windows peut envoyer des morceaux de ses mises à jour à d'autres ordinateurs sur "
+              "Internet, un peu comme le torrent.",
+              "Économise votre connexion Internet et du travail en arrière-plan.",
+              "Rien de visible.",
+              "Réseau",
+              regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization", "DODownloadMode", 0, None)]),
+        Tweak("lastaccess", STAB, "Réduire les écritures inutiles sur le disque",
+              "Windows note la date de dernier accès de chaque fichier que vous ouvrez, ce qui provoque des écritures "
+              "constantes sur le disque.",
+              "Moins d'usure du SSD et un disque un peu plus réactif.",
+              "Rien de visible (l'Explorateur n'affiche plus la date de dernier accès).",
+              "Disque", cmd_on=["fsutil", "behavior", "set", "disablelastaccess", "1"],
+              cmd_off=["fsutil", "behavior", "set", "disablelastaccess", "2"], detect=_lastaccess_disabled),
 
-        Tweak("transparency", UI, "Désactiver les effets de transparence",
-              "Réduit la charge de dwm.exe (RAM et GPU) sans changer le reste de l'interface.",
+        # ------------------------------------------------------------ interface
+        Tweak("transparency", UI, "Désactiver la transparence",
+              "Les effets de verre dépoli (barre des tâches, menus) obligent Windows à recalculer l'image en "
+              "permanence.",
+              "Moins de RAM et de GPU utilisés par le gestionnaire de fenêtres (dwm.exe), interface plus réactive.",
+              "Menus et barre des tâches deviennent opaques : c'est le seul changement visible.",
+              "RAM",
               regs=[(HKCU, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-                     "EnableTransparency", 0, 1)], rec=True),
+                     "EnableTransparency", 0, 1)]),
+        Tweak("animations", UI, "Réduire les animations des fenêtres",
+              "Les fenêtres s'animent quand elles s'ouvrent, se réduisent ou se ferment.",
+              "Une interface plus nerveuse, sans attente.",
+              "C'est moins « joli » : les fenêtres apparaissent instantanément. Nécessite de redémarrer.",
+              "Fluidité", rec="u", reboot=True,
+              regs=[(HKCU, r"Control Panel\Desktop\WindowMetrics", "MinAnimate", "0", "1"),
+                    (HKCU, ADV, "TaskbarAnimations", 0, 1)]),
+        Tweak("searchhl", UI, "Retirer les illustrations de la barre de recherche",
+              "La barre de recherche affiche des images et des événements du jour (« faits marquants ») "
+              "téléchargés depuis Internet.",
+              "Moins de réseau et de travail pour la recherche.",
+              "La barre de recherche redevient classique.",
+              "Fluidité", explorer=True,
+              regs=[(HKCU, r"Software\Microsoft\Windows\CurrentVersion\SearchSettings",
+                     "IsDynamicSearchBoxEnabled", 0, 1)]),
+        Tweak("aeropeek", UI, "Désactiver l'aperçu au survol de la barre des tâches",
+              "Quand vous survolez une vignette dans la barre des tâches, Windows affiche la fenêtre en grand.",
+              "Un peu moins de travail pour le gestionnaire de fenêtres.",
+              "Plus d'aperçu en grand au survol.",
+              "Fluidité", rec="u",
+              regs=[(HKCU, r"Software\Microsoft\Windows\DWM", "EnableAeroPeek", 0, 1)]),
+        Tweak("startdelay", UI, "Supprimer le délai de lancement des applications au démarrage",
+              "Windows attend plusieurs secondes avant de lancer vos programmes de démarrage, pour ne pas ralentir "
+              "l'ouverture de session.",
+              "Vos applications de démarrage s'ouvrent plus tôt.",
+              "Si vous gardez beaucoup d'applications au démarrage, l'ouverture de session paraît plus chargée.",
+              "Fluidité", rec="",
+              regs=[(HKCU, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize",
+                     "StartupDelayInMSec", 0, None)]),
 
-        Tweak("longpaths", DEV, "Activer les chemins longs (> 260 caractères)",
-              "Évite les erreurs de chemin trop long avec node_modules et les builds profonds.",
-              regs=[(HKLM, r"SYSTEM\CurrentControlSet\Control\FileSystem", "LongPathsEnabled", 1, 0)],
-              rec=True, reboot=True),
-        Tweak("fileext", DEV, "Afficher les extensions de fichiers",
-              "Affiche .js, .env, .json… dans l'Explorateur.",
-              regs=[(HKCU, ADV, "HideFileExt", 0, 1)], explorer=True),
-        Tweak("hidden", DEV, "Afficher les fichiers cachés",
-              "Affiche .git, .vscode, .env et autres dossiers cachés.",
-              regs=[(HKCU, ADV, "Hidden", 1, 2)], explorer=True),
+        # ------------------------------------------------------------ confort / sécurité
+        Tweak("fileext", CONF, "Afficher les extensions de fichiers",
+              "Windows cache la fin des noms de fichiers (.pdf, .exe, .docx).",
+              "Vous voyez le vrai type de chaque fichier, ce qui protège des pièges du genre facture.pdf.exe.",
+              "Rien.",
+              "Sécurité", explorer=True, regs=[(HKCU, ADV, "HideFileExt", 0, 1)]),
+        Tweak("hidden", CONF, "Afficher les fichiers cachés",
+              "Certains dossiers et fichiers sont invisibles par défaut.",
+              "Vous voyez tout ce que contient votre disque.",
+              "Vous pouvez supprimer un fichier important par erreur : à utiliser avec prudence.",
+              "Confort", risk="mod", rec="", explorer=True, regs=[(HKCU, ADV, "Hidden", 1, 2)]),
+
+        # ------------------------------------------------------------ développeur
+        Tweak("longpaths", DEV, "Autoriser les chemins de fichiers très longs",
+              "Windows refuse par défaut les chemins de plus de 260 caractères, fréquents avec node_modules.",
+              "Fini les erreurs « chemin trop long » dans les builds et les copies.",
+              "Rien.",
+              "Confort", rec="d", reboot=True, only="d",
+              regs=[(HKLM, r"SYSTEM\CurrentControlSet\Control\FileSystem", "LongPathsEnabled", 1, 0)]),
+
+        # ------------------------------------------------------------ avancé
+        Tweak("spooler", ADVC, "Désactiver l'impression",
+              "Le service qui gère les imprimantes tourne en permanence, même si vous n'avez pas d'imprimante.",
+              "Un service en moins, et une porte souvent visée par des attaques fermée.",
+              "Vous ne pouvez plus imprimer (ni « Imprimer en PDF ») tant que ce n'est pas restauré.",
+              "RAM", risk="adv", rec="", svcs=[("Spooler", "auto")]),
     ]
 
 
@@ -680,6 +893,705 @@ def clean_temp():
                 except OSError:
                     pass
     return freed
+# ---- PowerShell -> JSON ---------------------------------------------------------
+def _ps_json(script, timeout=180):
+    pre = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='SilentlyContinue'; "
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", pre + script], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", creationflags=_NOWIN, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return []
+    out = (r.stdout or "").strip()
+    if not out:
+        return []
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return []
+    if isinstance(data, dict):
+        return [data]
+    return [x for x in data if isinstance(x, dict)] if isinstance(data, list) else []
+
+
+# ---- applications préinstallées ---------------------------------------------------
+# (motif du nom de paquet, nom affiché, risque, explication)
+APP_CATALOG = [
+    ("Microsoft.549981C3F5F10", "Cortana", "safe", "Ancien assistant vocal de Microsoft, abandonné."),
+    ("Clipchamp.Clipchamp", "Clipchamp", "safe", "Éditeur vidéo de Microsoft, rarement utilisé."),
+    ("Microsoft.MicrosoftSolitaireCollection", "Solitaire Collection", "safe", "Jeux de cartes avec publicités."),
+    ("*CandyCrush*", "Candy Crush", "safe", "Jeu sponsorisé préinstallé."),
+    ("Microsoft.BingNews", "Actualités", "safe", "Flux d'actualités de Microsoft."),
+    ("Microsoft.BingWeather", "Météo", "safe", "Application météo (la météo reste disponible sur Internet)."),
+    ("Microsoft.BingFinance", "Finance", "safe", "Application de cours de bourse."),
+    ("Microsoft.BingSports", "Sports", "safe", "Application de résultats sportifs."),
+    ("Microsoft.BingSearch", "Recherche Bing", "safe", "Raccourci de recherche web de Microsoft."),
+    ("Microsoft.GetHelp", "Obtenir de l'aide", "safe", "Assistance Microsoft intégrée, rarement utile."),
+    ("Microsoft.Getstarted", "Astuces", "safe", "Conseils d'utilisation de Windows."),
+    ("Microsoft.MicrosoftOfficeHub", "Microsoft 365 (raccourci)",
+     "safe", "Simple raccourci vers Office. Word et Excel installés ne sont pas touchés."),
+    ("Microsoft.WindowsFeedbackHub", "Hub de commentaires", "safe", "Envoi d'avis à Microsoft."),
+    ("Microsoft.People", "Contacts", "safe", "Carnet d'adresses de Windows, peu utilisé."),
+    ("Microsoft.WindowsMaps", "Cartes", "safe", "Application de cartes de Microsoft."),
+    ("Microsoft.MixedReality.Portal", "Réalité mixte", "safe", "Pour casques de réalité virtuelle Microsoft."),
+    ("Microsoft.Microsoft3DViewer", "Visionneuse 3D", "safe", "Affiche des modèles 3D."),
+    ("Microsoft.Print3D", "Print 3D", "safe", "Impression 3D."),
+    ("Microsoft.3DBuilder", "3D Builder", "safe", "Création de modèles 3D."),
+    ("Microsoft.MSPaint", "Paint 3D", "safe", "Version 3D de Paint (le Paint classique reste installé)."),
+    ("Microsoft.OneConnect", "Forfaits mobiles", "safe", "Achat de forfaits de données mobiles."),
+    ("Microsoft.Wallet", "Portefeuille", "safe", "Ancien portefeuille de paiement."),
+    ("Microsoft.PowerAutomateDesktop", "Power Automate", "safe", "Automatisation de tâches, rarement utilisée."),
+    ("Disney.*", "Disney+", "safe", "Application de streaming préinstallée."),
+    ("*Netflix*", "Netflix", "safe", "Application de streaming préinstallée."),
+    ("*TikTok*", "TikTok", "safe", "Application sponsorisée préinstallée."),
+    ("*Facebook*", "Facebook", "safe", "Application sponsorisée préinstallée."),
+    ("*Instagram*", "Instagram", "safe", "Application sponsorisée préinstallée."),
+    ("*Twitter*", "X / Twitter", "safe", "Application sponsorisée préinstallée."),
+    ("*LinkedIn*", "LinkedIn", "safe", "Application sponsorisée préinstallée."),
+    ("*PrimeVideo*", "Prime Video", "safe", "Application de streaming préinstallée."),
+    ("*Duolingo*", "Duolingo", "safe", "Application sponsorisée préinstallée."),
+    ("*AdobeExpress*", "Adobe Express", "safe", "Application sponsorisée préinstallée."),
+    ("Microsoft.Todos", "Microsoft To Do", "mod", "Liste de tâches : gardez-la si vous l'utilisez."),
+    ("Microsoft.MicrosoftStickyNotes", "Pense-bêtes", "mod", "Notes adhésives du bureau : gardez-les si vous les utilisez."),
+    ("Microsoft.YourPhone", "Liaison avec le téléphone", "mod", "Synchronise votre téléphone Android/iPhone avec le PC."),
+    ("Microsoft.ZuneMusic", "Lecteur multimédia", "mod", "Lecteur de musique de Windows : gardez-le si vous l'utilisez."),
+    ("Microsoft.ZuneVideo", "Films et TV", "mod", "Lecteur vidéo de Windows : gardez-le si vous l'utilisez."),
+    ("microsoft.windowscommunicationsapps", "Courrier et Calendrier", "mod",
+     "Messagerie de Windows : gardez-la si vous l'utilisez."),
+    ("Microsoft.OutlookForWindows", "Nouvel Outlook", "mod", "Messagerie Outlook : gardez-la si vous l'utilisez."),
+    ("Microsoft.SkypeApp", "Skype", "mod", "Appels et messages Skype."),
+    ("MicrosoftTeams", "Microsoft Teams (grand public)", "mod", "Visioconférence : gardez-la si vous l'utilisez."),
+    ("MSTeams", "Microsoft Teams", "mod", "Visioconférence : gardez-la si vous l'utilisez."),
+    ("Microsoft.Copilot", "Copilot", "mod", "Assistant IA de Microsoft."),
+    ("Microsoft.Windows.DevHome", "Dev Home", "mod", "Tableau de bord pour développeurs."),
+    ("SpotifyAB.SpotifyMusic", "Spotify (version Store)", "mod", "Gardez-le si vous écoutez de la musique avec."),
+    ("Microsoft.GamingApp", "Application Xbox", "mod", "Nécessaire pour Game Pass et les jeux Microsoft Store."),
+    ("Microsoft.XboxGamingOverlay", "Xbox Game Bar", "mod",
+     "Barre de jeu (Win+G). Sans elle, Win+G peut afficher un message d'erreur."),
+    ("Microsoft.XboxGameOverlay", "Xbox Game Overlay", "mod", "Surcouche de jeu Xbox."),
+    ("Microsoft.Xbox.TCUI", "Xbox (interface)", "mod", "Fenêtres de connexion Xbox dans certains jeux."),
+    ("Microsoft.XboxApp", "Xbox (ancienne)", "mod", "Ancienne application Xbox."),
+]
+
+
+def catalog_lookup(name):
+    for pat, friendly, risk, desc in APP_CATALOG:
+        if fnmatch.fnmatch(name.lower(), pat.lower()):
+            return friendly, risk, desc
+    return None
+
+
+def list_apps():
+    rows = _ps_json("Get-AppxPackage | Where-Object { -not $_.IsFramework -and -not $_.NonRemovable } | "
+                    "Select-Object Name,PackageFamilyName | ConvertTo-Json -Compress", 120)
+    out, seen = [], set()
+    for r in rows:
+        n = r.get("Name") or ""
+        info = catalog_lookup(n)
+        if info and n not in seen:
+            seen.add(n)
+            out.append(dict(name=n, pfn=r.get("PackageFamilyName") or "", friendly=info[0], risk=info[1],
+                            desc=info[2], state="Installée"))
+    out.sort(key=lambda a: (a["risk"] != "safe", a["friendly"].lower()))
+    return out
+
+
+def remove_app(name):
+    q = name.replace("'", "''")
+    rc, _o, err = _ps("Get-AppxPackage -Name '" + q + "' | Remove-AppxPackage -ErrorAction Stop")
+    return rc == 0, err
+
+
+def restore_app(name, pfn):
+    """'restored' = réinstallée localement, 'store' = page du Microsoft Store ouverte, 'fail'."""
+    q = name.replace("'", "''")
+    rc, _o, _e = _ps("$p = Get-AppxPackage -AllUsers -Name '" + q + "'; if (-not $p) { exit 2 }; "
+                     "$p | ForEach-Object { Add-AppxPackage -DisableDevelopmentMode -Register "
+                     "($_.InstallLocation + '\\AppXManifest.xml') -ErrorAction Stop }")
+    if rc == 0:
+        return "restored"
+    if pfn:
+        try:
+            os.startfile("ms-windows-store://pdp/?PFN=" + pfn)
+            return "store"
+        except OSError:
+            pass
+    return "fail"
+
+
+# ---- diagnostic de stabilité --------------------------------------------------------
+BUGCHECKS = {
+    0x0A: ("IRQL_NOT_LESS_OR_EQUAL", "Pilote ou matériel fautif : mettez à jour les pilotes récents."),
+    0x1A: ("MEMORY_MANAGEMENT", "Souvent lié à la RAM : lancez le Diagnostic de mémoire Windows."),
+    0x1E: ("KMODE_EXCEPTION_NOT_HANDLED", "Un pilote a planté : mettez à jour ou retirez le dernier pilote installé."),
+    0x24: ("NTFS_FILE_SYSTEM", "Erreur du système de fichiers : vérifiez le disque (chkdsk)."),
+    0x3B: ("SYSTEM_SERVICE_EXCEPTION", "Souvent le pilote graphique : réinstallez-le proprement."),
+    0x50: ("PAGE_FAULT_IN_NONPAGED_AREA", "RAM, disque ou pilote : testez la RAM et le disque."),
+    0x7A: ("KERNEL_DATA_INPAGE_ERROR", "Disque ou câble défaillant : vérifiez l'état du disque."),
+    0x7B: ("INACCESSIBLE_BOOT_DEVICE", "Windows ne retrouve plus le disque de démarrage."),
+    0x7E: ("SYSTEM_THREAD_EXCEPTION_NOT_HANDLED", "Pilote fautif : mettez à jour les pilotes."),
+    0x9F: ("DRIVER_POWER_STATE_FAILURE", "Pilote et gestion de l'énergie : mettez à jour pilotes et BIOS, "
+                                          "désactivez le démarrage rapide."),
+    0xC2: ("BAD_POOL_CALLER", "Pilote fautif : mettez à jour les pilotes."),
+    0xD1: ("DRIVER_IRQL_NOT_LESS_OR_EQUAL", "Pilote fautif (souvent réseau ou graphique)."),
+    0xEF: ("CRITICAL_PROCESS_DIED", "Fichiers système abîmés : lancez DISM + SFC (onglet Tweaks, Outils)."),
+    0xF4: ("CRITICAL_OBJECT_TERMINATION", "Disque ou fichiers système : chkdsk puis SFC."),
+    0x116: ("VIDEO_TDR_FAILURE", "Pilote graphique : réinstallez-le proprement et surveillez la température."),
+    0x119: ("VIDEO_SCHEDULER_INTERNAL_ERROR", "Pilote graphique."),
+    0x124: ("WHEA_UNCORRECTABLE_ERROR", "Erreur matérielle : processeur, RAM, alimentation ou surchauffe."),
+    0x133: ("DPC_WATCHDOG_VIOLATION", "Pilote bloqué : mettez à jour pilotes de stockage/SSD et BIOS."),
+    0x139: ("KERNEL_SECURITY_CHECK_FAILURE", "Pilote ou RAM : mettez à jour les pilotes et testez la RAM."),
+    0x13A: ("KERNEL_MODE_HEAP_CORRUPTION", "Pilote fautif : mettez à jour les pilotes."),
+}
+KIND_LABEL = {"bsod": "Écran bleu", "unexpected": "Arrêt inattendu", "gpu": "Pilote graphique relancé",
+              "disk": "Erreur de disque", "hardware": "Erreur matérielle", "service": "Service planté",
+              "app": "Application plantée", "hang": "Application bloquée"}
+KIND_TIP = {
+    "unexpected": "Le PC s'est éteint sans arrêt propre. Si cela se répète : alimentation, température, pilotes.",
+    "gpu": "Le pilote graphique a cessé de répondre puis a été relancé : pilote GPU ou surchauffe.",
+    "disk": "Vérifiez l'état du disque (SMART) et ses câbles, puis lancez chkdsk.",
+    "hardware": "Erreur signalée par le matériel (processeur, RAM, bus) : souvent sans gravité si isolée.",
+    "service": "Un service Windows s'est arrêté seul.",
+    "app": "", "hang": "Le programme a cessé de répondre.", "bsod": "",
+}
+EVENT_SCRIPT = r"""
+$since = (Get-Date).AddDays(-{days})
+$q = @(
+ @{k='unexpected'; f=@{LogName='System'; ProviderName='Microsoft-Windows-Kernel-Power'; Id=41}},
+ @{k='bsod'; f=@{LogName='System'; ProviderName='Microsoft-Windows-WER-SystemErrorReporting'; Id=1001}},
+ @{k='unexpected2'; f=@{LogName='System'; ProviderName='EventLog'; Id=6008}},
+ @{k='gpu'; f=@{LogName='System'; ProviderName='Display'; Id=4101}},
+ @{k='disk'; f=@{LogName='System'; ProviderName='disk'; Id=7,11,15,51,153}},
+ @{k='disk'; f=@{LogName='System'; ProviderName='Ntfs'; Id=55,140}},
+ @{k='hardware'; f=@{LogName='System'; ProviderName='Microsoft-Windows-WHEA-Logger'}},
+ @{k='service'; f=@{LogName='System'; ProviderName='Service Control Manager'; Id=7031,7034}},
+ @{k='app'; f=@{LogName='Application'; ProviderName='Application Error'; Id=1000}},
+ @{k='hang'; f=@{LogName='Application'; ProviderName='Application Hang'; Id=1002}}
+)
+$r = foreach ($x in $q) {
+  $x.f.StartTime = $since
+  try {
+    Get-WinEvent -FilterHashtable $x.f -MaxEvents 300 -ErrorAction Stop | ForEach-Object {
+      [pscustomobject]@{k=$x.k; t=$_.TimeCreated.ToString('s'); id=$_.Id;
+        p0=$(if ($_.Properties.Count -gt 0) { "$($_.Properties[0].Value)" });
+        p3=$(if ($_.Properties.Count -gt 3) { "$($_.Properties[3].Value)" })}
+    }
+  } catch { }
+}
+@($r) | ConvertTo-Json -Compress
+"""
+SMART_SCRIPT = r"""Get-PhysicalDisk | ForEach-Object { $c = $_ | Get-StorageReliabilityCounter; [pscustomobject]@{name=[string]$_.FriendlyName; media=[string]$_.MediaType; health=[string]$_.HealthStatus; size=[int64]$_.Size; temp=$c.Temperature; wear=$c.Wear; hours=$c.PowerOnHours} } | ConvertTo-Json -Compress"""
+HEALTH_FR = {"Healthy": "Bonne", "Warning": "À surveiller", "Unhealthy": "Mauvaise"}
+_SEV = {"ok": 0, "warn": 1, "bad": 2}
+
+
+def _worse(a, b):
+    return a if _SEV[a] >= _SEV[b] else b
+
+
+def bugcheck_info(text):
+    m = re.search(r"0x([0-9a-fA-F]+)", text or "")
+    if not m:
+        return None, ""
+    code = int(m.group(1), 16)
+    return BUGCHECKS.get(code, ("code 0x%X" % code, "Recherchez ce code d'arrêt sur le site de Microsoft "
+                                                      "pour identifier la cause."))
+
+
+def scan_events(days=30):
+    return _ps_json(EVENT_SCRIPT.replace("{days}", str(int(days))), 240)
+
+
+def stability_verdict(counts):
+    crit = (counts.get("bsod", 0) * 3 + counts.get("hardware", 0) * 3 + counts.get("disk", 0) * 3 +
+            counts.get("unexpected", 0) * 2 + counts.get("gpu", 0))
+    if crit == 0:
+        return ("Bonne", "ok") if counts.get("app", 0) < 15 else ("À surveiller", "warn")
+    return ("À surveiller", "warn") if crit < 6 else ("Problématique", "bad")
+
+
+def _parse_time(t):
+    try:
+        return datetime.datetime.fromisoformat(t)
+    except (TypeError, ValueError):
+        return None
+
+
+def summarize_events(events):
+    items = []
+    for e in events:
+        if not isinstance(e, dict):
+            continue
+        k = "unexpected" if e.get("k") == "unexpected2" else e.get("k")
+        t = _parse_time(e.get("t"))
+        if k in KIND_LABEL and t is not None:
+            items.append(dict(k=k, t=t, p0=e.get("p0") or "", p3=e.get("p3") or ""))
+    items.sort(key=lambda x: x["t"])
+    bsods = [x["t"] for x in items if x["k"] == "bsod"]
+    kept, last_unexp = [], None
+    for x in items:
+        if x["k"] == "unexpected":  # 41 et 6008 décrivent le même arrêt ; un écran bleu en provoque aussi un
+            if any(abs((x["t"] - b).total_seconds()) <= 900 for b in bsods):
+                continue
+            if last_unexp and (x["t"] - last_unexp).total_seconds() <= 600:
+                continue
+            last_unexp = x["t"]
+        kept.append(x)
+    counts = Counter(x["k"] for x in kept)
+    apps, svcs, rows = Counter(), Counter(), []
+    for x in reversed(kept):
+        k, detail, tip = x["k"], x["p0"], KIND_TIP.get(x["k"], "")
+        if k == "bsod":
+            name, tip2 = bugcheck_info(x["p0"])
+            detail, tip = (name or "code inconnu"), (tip2 or tip)
+        elif k == "app":
+            apps[x["p0"]] += 1
+            if x["p3"] and x["p3"].lower() != x["p0"].lower():
+                detail = x["p0"] + " (module : " + x["p3"] + ")"
+        elif k == "service":
+            svcs[x["p0"]] += 1
+        rows.append(dict(time=x["t"].strftime("%d/%m %H:%M"), kind=k, label=KIND_LABEL[k], detail=detail, tip=tip))
+    return dict(rows=rows, counts=dict(counts), apps=apps.most_common(5), services=svcs.most_common(5),
+                verdict=stability_verdict(counts))
+
+
+def disk_report():
+    out = []
+    for p in psutil.disk_partitions(all=False):
+        if "fixed" not in (p.opts or "").lower():
+            continue
+        try:
+            u = psutil.disk_usage(p.mountpoint)
+        except OSError:
+            continue
+        free_pct = u.free / u.total * 100 if u.total else 100
+        sev = "bad" if (free_pct < 10 or u.free < 10 * 1024 ** 3) else ("warn" if free_pct < 20 else "ok")
+        out.append(dict(mount=p.mountpoint, total=u.total, free=u.free, free_pct=free_pct, sev=sev))
+    return out
+
+
+def smart_report():
+    out = []
+    for r in _ps_json(SMART_SCRIPT, 90):
+        health = r.get("health") or ""
+        sev, issues = "ok", []
+        if health == "Unhealthy":
+            sev = "bad"
+            issues.append("santé : Mauvaise")
+        elif health == "Warning":
+            sev = "warn"
+            issues.append("santé : À surveiller")
+        wear, temp = r.get("wear"), r.get("temp")
+        if isinstance(wear, (int, float)) and wear >= 80:
+            sev = _worse(sev, "bad" if wear >= 95 else "warn")
+            issues.append(f"usure : {wear} %")
+        if isinstance(temp, (int, float)) and temp >= 70:
+            sev = _worse(sev, "warn")
+            issues.append(f"température : {temp} °C")
+        out.append(dict(name=(r.get("name") or "Disque").strip(), media=r.get("media") or "?",
+                        health=HEALTH_FR.get(health, health or "?"), size=r.get("size") or 0, temp=temp,
+                        wear=wear, hours=r.get("hours"), sev=sev, issues=issues))
+    return out
+
+
+# ---- nettoyage ------------------------------------------------------------------------
+def _win(*p):
+    return os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), *p)
+
+
+def _pd(*p):
+    return os.path.join(os.environ.get("PROGRAMDATA", r"C:\ProgramData"), *p)
+
+
+def _la(*p):
+    return os.path.join(os.environ.get("LOCALAPPDATA", ""), *p)
+
+
+def _browser_cache_dirs():
+    la, ra = os.environ.get("LOCALAPPDATA", ""), os.environ.get("APPDATA", "")
+    roots = [os.path.join(la, r"Google\Chrome\User Data"), os.path.join(la, r"Microsoft\Edge\User Data"),
+             os.path.join(la, r"BraveSoftware\Brave-Browser\User Data"), os.path.join(la, r"Vivaldi\User Data"),
+             os.path.join(ra, r"Opera Software\Opera Stable"), os.path.join(ra, r"Opera Software\Opera GX Stable"),
+             os.path.join(la, r"Opera Software\Opera Stable"), os.path.join(la, r"Opera Software\Opera GX Stable")]
+    names = ("Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache")
+    dirs = []
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        bases = [root]
+        try:
+            bases += [os.path.join(root, d) for d in os.listdir(root) if d == "Default" or d.startswith("Profile ")]
+        except OSError:
+            pass
+        for b in bases:
+            for n in names:
+                d = os.path.join(b, n)
+                if os.path.isdir(d):
+                    dirs.append(d)
+    ff = os.path.join(la, r"Mozilla\Firefox\Profiles")
+    if os.path.isdir(ff):
+        for d in os.listdir(ff):
+            c = os.path.join(ff, d, "cache2")
+            if os.path.isdir(c):
+                dirs.append(c)
+    return dirs
+
+
+CLEAN_ITEMS = [
+    dict(id="temp_user", name="Fichiers temporaires (votre session)", risk="safe", default=True, min_age=3600,
+         desc="Fichiers laissés par les programmes dans votre dossier temporaire. Seuls ceux de plus d'une "
+              "heure sont supprimés.",
+         dirs=lambda: [os.environ.get("TEMP")]),
+    dict(id="temp_win", name="Fichiers temporaires de Windows", risk="safe", default=True, min_age=3600,
+         desc="Même chose pour le dossier temporaire du système.", dirs=lambda: [_win("Temp")]),
+    dict(id="wu", name="Cache de Windows Update", risk="safe", default=True, min_age=0, stop=("wuauserv", "bits"),
+         desc="Fichiers de mises à jour déjà téléchargés. Windows les retélécharge si nécessaire.",
+         dirs=lambda: [_win("SoftwareDistribution", "Download")]),
+    dict(id="do", name="Cache de livraison des mises à jour", risk="safe", default=True, min_age=0,
+         desc="Copies de mises à jour gardées pour les partager avec d'autres PC.",
+         dirs=lambda: [_win("ServiceProfiles", "NetworkService", "AppData", "Local", "Microsoft", "Windows",
+                            "DeliveryOptimization", "Cache")]),
+    dict(id="thumbs", name="Miniatures de l'Explorateur", risk="safe", default=True, min_age=0,
+         pattern="thumbcache_*.db",
+         desc="Aperçus d'images et de vidéos : Windows les recrée automatiquement.",
+         dirs=lambda: [_la("Microsoft", "Windows", "Explorer")]),
+    dict(id="browsers", name="Caches des navigateurs", risk="safe", default=True, min_age=0,
+         desc="Images et fichiers de sites gardés en cache. Mots de passe, historique et sessions ne sont pas "
+              "touchés. Fermez le navigateur pour tout nettoyer ; les sites se chargent un peu plus lentement la "
+              "première fois.",
+         dirs=_browser_cache_dirs),
+    dict(id="wer", name="Rapports d'erreurs Windows", risk="safe", default=True, min_age=0,
+         desc="Rapports de plantage déjà générés.",
+         dirs=lambda: [_pd("Microsoft", "Windows", "WER", "ReportArchive"),
+                       _pd("Microsoft", "Windows", "WER", "ReportQueue")]),
+    dict(id="recycle", name="Corbeille", risk="mod", default=False, special="recycle",
+         desc="Fichiers supprimés mais pas encore effacés définitivement. Vérifiez qu'elle ne contient rien "
+              "d'utile : le vidage est irréversible."),
+    dict(id="shaders", name="Caches graphiques des jeux (shaders)", risk="mod", default=False, min_age=0,
+         desc="Les jeux les recréent : léger ralentissement au prochain lancement de chaque jeu.",
+         dirs=lambda: [_la("D3DSCache"), _la("NVIDIA", "DXCache"), _la("NVIDIA", "GLCache"), _la("AMD", "DxCache")]),
+    dict(id="dumps", name="Rapports de plantage (écrans bleus)", risk="mod", default=False, min_age=0,
+         desc="Fichiers utiles pour diagnostiquer un écran bleu. Gardez-les tant que vous avez des plantages.",
+         dirs=lambda: [_win("Minidump")], files=lambda: [_win("MEMORY.DMP")]),
+]
+
+
+class _RBINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wt.DWORD), ("size", ctypes.c_longlong), ("items", ctypes.c_longlong)]
+
+
+def recycle_size():
+    info = _RBINFO()
+    info.cbSize = ctypes.sizeof(info)
+    if ctypes.windll.shell32.SHQueryRecycleBinW(None, ctypes.byref(info)) != 0:
+        return 0
+    return info.size
+
+
+def recycle_empty():
+    n = recycle_size()
+    ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 0x7)  # sans confirmation, sans bruit
+    return n
+
+
+def dir_size(path, min_age=0, pattern=None):
+    total, now = 0, time.time()
+    for root, _d, files in os.walk(path):
+        for f in files:
+            if pattern and not fnmatch.fnmatch(f, pattern):
+                continue
+            try:
+                st = os.lstat(os.path.join(root, f))
+                if min_age and now - st.st_mtime < min_age:
+                    continue
+                total += st.st_size
+            except OSError:
+                pass
+    return total
+
+
+def purge_dir(path, min_age=0, pattern=None):
+    freed, now = 0, time.time()
+    for root, subdirs, files in os.walk(path, topdown=False):
+        for f in files:
+            if pattern and not fnmatch.fnmatch(f, pattern):
+                continue
+            fp = os.path.join(root, f)
+            try:
+                st = os.lstat(fp)
+                if min_age and now - st.st_mtime < min_age:  # récent : probablement utilisé
+                    continue
+                try:
+                    os.remove(fp)
+                except PermissionError:
+                    os.chmod(fp, stat.S_IWRITE)
+                    os.remove(fp)
+                freed += st.st_size
+            except OSError:
+                pass
+        if not pattern:
+            for sd in subdirs:
+                try:
+                    os.rmdir(os.path.join(root, sd))
+                except OSError:
+                    pass
+    return freed
+
+
+def _item_dirs(item):
+    return [d for d in (item["dirs"]() if "dirs" in item else []) if d and os.path.isdir(d)]
+
+
+def scan_item(item):
+    if item.get("special") == "recycle":
+        return recycle_size()
+    total = sum(dir_size(d, item.get("min_age", 0), item.get("pattern")) for d in _item_dirs(item))
+    for f in (item["files"]() if "files" in item else []):
+        try:
+            total += os.path.getsize(f)
+        except OSError:
+            pass
+    return total
+
+
+def scan_all_cleanup():
+    out = {}
+    for item in CLEAN_ITEMS:
+        try:
+            out[item["id"]] = scan_item(item)
+        except Exception:
+            out[item["id"]] = 0
+    return out
+
+
+def _svc_running(name):
+    try:
+        return psutil.win_service_get(name).status() == "running"
+    except Exception:
+        return False
+
+
+def clean_item(item):
+    if item.get("special") == "recycle":
+        return recycle_empty()
+    stops = [s for s in item.get("stop", ()) if _svc_running(s)]
+    for s in stops:
+        svc_stop(s)
+    if stops:
+        time.sleep(3)
+    freed = 0
+    try:
+        for d in _item_dirs(item):
+            freed += purge_dir(d, item.get("min_age", 0), item.get("pattern"))
+        for f in (item["files"]() if "files" in item else []):
+            try:
+                size = os.path.getsize(f)
+                os.remove(f)
+                freed += size
+            except OSError:
+                pass
+    finally:
+        for s in stops:
+            svc_start(s)
+    return freed
+
+
+# ---- historique de la RAM ---------------------------------------------------------------
+HIST_PATH = os.path.join(os.environ.get("APPDATA", "."), "RamOptimizer", "history.json")
+HIST_HOURS = 12  # une mesure par minute : [horodatage, % utilisé, Mo utilisés, plus gros processus, Mo]
+
+
+def hist_prune(hist, now=None, hours=HIST_HOURS):
+    cut = (now or time.time()) - hours * 3600
+    return [h for h in hist if h[0] >= cut]
+
+
+def hist_load():
+    try:
+        with open(HIST_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        good = []
+        for h in data:
+            if isinstance(h, list) and len(h) >= 3 and all(isinstance(x, (int, float)) for x in h[:3]):
+                good.append((h + ["", 0])[:5] if len(h) < 5 else h[:5])
+        return hist_prune(good)
+    except Exception:
+        return []
+
+
+def hist_save(hist):
+    try:
+        os.makedirs(os.path.dirname(HIST_PATH), exist_ok=True)
+        with open(HIST_PATH, "w", encoding="utf-8") as f:
+            json.dump(hist, f)
+    except OSError:
+        pass
+
+
+def top_peaks(hist, since, n=5, gap=900):
+    out = []
+    for h in sorted((h for h in hist if h[0] >= since), key=lambda h: -h[1]):
+        if all(abs(h[0] - o[0]) >= gap for o in out):
+            out.append(h)
+        if len(out) >= n:
+            break
+    return out
+
+
+# ---- assistant d'analyse -------------------------------------------------------------------
+BROWSERS = {"opera.exe": "Opera / Opera GX", "chrome.exe": "Chrome", "msedge.exe": "Edge",
+            "firefox.exe": "Firefox", "brave.exe": "Brave", "vivaldi.exe": "Vivaldi"}
+BROWSER_TIPS = {
+    "opera.exe": "Dans Opera GX, ouvrez GX Control et activez le « Limiteur de RAM » ainsi que « Hot Tabs Killer ». "
+                 "Fermez aussi les onglets que vous n'utilisez plus.",
+    "chrome.exe": "Activez « Économiseur de mémoire » (Paramètres > Performances) et fermez les onglets inutiles.",
+    "msedge.exe": "Activez « Onglets en veille » (Paramètres > Système et performances) et fermez les onglets inutiles.",
+    "firefox.exe": "Fermez les onglets inutiles ; Firefox décharge automatiquement les onglets anciens quand la RAM manque.",
+    "brave.exe": "Fermez les onglets inutiles et désactivez les extensions que vous n'utilisez pas.",
+    "vivaldi.exe": "Fermez les onglets inutiles ou utilisez « Mettre les onglets en veille ».",
+}
+
+
+def gather_context(profile, svc_orig, removed_apps, with_events=True):
+    ctx = {}
+    try:
+        vm = psutil.virtual_memory()
+        ctx["ram"] = dict(total=vm.total, used=vm.used, avail=vm.available, pct=vm.percent)
+    except Exception:
+        pass
+    try:
+        groups = snapshot()
+        ctx["groups"] = {n: g["rss"] for n, g in groups.items()}
+        ctx["counts"] = {n: len(g["pids"]) for n, g in groups.items()}
+    except Exception:
+        pass
+    for key, fn in (("startup", lambda: collect_startup(svc_orig, profile)), ("apps", list_apps),
+                    ("cleanup", scan_all_cleanup), ("disks", disk_report), ("smart", smart_report)):
+        try:
+            ctx[key] = fn()
+        except Exception:
+            pass
+    try:
+        ctx["tweaks"] = [t.name for t in build_tweaks()
+                         if t.visible(profile) and t.is_rec(profile) and t.state() is False]
+    except Exception:
+        pass
+    try:
+        ctx["uptime"] = time.time() - psutil.boot_time()
+    except Exception:
+        pass
+    if with_events:
+        try:
+            ctx["events"] = summarize_events(scan_events(30))
+        except Exception:
+            pass
+    return ctx
+
+
+def build_recommendations(ctx, profile="dev"):
+    recs = []
+    GB = 1024 ** 3
+
+    def add(sev, impact, title, detail, action=None, size=0):
+        recs.append(dict(sev=sev, impact=impact, title=title, detail=detail, action=action, size=size))
+
+    ev = ctx.get("events")
+    if ev:
+        label, level = ev["verdict"]
+        c = ev["counts"]
+        parts = []
+        for k, sing, plur in (("bsod", "écran bleu", "écrans bleus"), ("unexpected", "arrêt inattendu", "arrêts inattendus"),
+                              ("gpu", "plantage du pilote graphique", "plantages du pilote graphique"),
+                              ("disk", "erreur de disque", "erreurs de disque"),
+                              ("hardware", "erreur matérielle", "erreurs matérielles"),
+                              ("app", "plantage d'application", "plantages d'applications")):
+            n = c.get(k, 0)
+            if n:
+                parts.append(f"{n} {sing if n == 1 else plur}")
+        if level == "ok" and not parts:
+            add("info", "Stabilité", "Aucun plantage détecté ces 30 derniers jours", "Votre système paraît stable.")
+        elif level == "ok":
+            add("info", "Stabilité", "Quelques plantages d'applications ces 30 derniers jours",
+                ", ".join(parts) + ". Rien d'alarmant.", "tab:diag")
+        else:
+            add("crit" if level == "bad" else "warn", "Stabilité", f"Stabilité : {label.lower()} (" + ", ".join(parts) + ")",
+                "Ouvrez l'onglet Diagnostic pour voir les dates et les causes probables.", "tab:diag", size=10 ** 13)
+
+    for s in ctx.get("smart") or []:
+        if s["sev"] != "ok":
+            add("crit" if s["sev"] == "bad" else "warn", "Santé du disque", f"Disque « {s['name']} » : " + ", ".join(s["issues"]),
+                "Sauvegardez vos données importantes sans attendre, puis consultez l'onglet Diagnostic.",
+                "tab:diag", size=10 ** 13 - 1)
+    for d in ctx.get("disks") or []:
+        if d["sev"] != "ok":
+            add("warn", f"{fmt(d['free'])} libres", f"Le disque {d['mount']} est presque plein",
+                "Windows a besoin d'au moins 10 à 15 % d'espace libre pour rester fluide et installer ses mises à jour. "
+                "Commencez par le nettoyage.", "tab:cleanup", size=10 ** 12)
+
+    ram = ctx.get("ram")
+    if ram and ram["pct"] >= 85:
+        add("warn", f"{ram['pct']:.0f} % utilisée", "La mémoire est presque saturée",
+            "Windows doit alors utiliser le disque comme mémoire, ce qui ralentit tout. Libérez la RAM maintenant, "
+            "puis fermez ce qui est le plus lourd (voir plus bas).", "free", size=10 ** 11)
+    elif ram and ram["pct"] >= 70:
+        add("info", f"{ram['pct']:.0f} % utilisée", "La mémoire est bien remplie",
+            "Rien d'urgent, mais lancer une application lourde pourrait la saturer.", "free", size=10 ** 10)
+
+    groups, counts = ctx.get("groups") or {}, ctx.get("counts") or {}
+    low = {n.lower(): v for n, v in groups.items()}
+    lowc = {n.lower(): v for n, v in counts.items()}
+    for exe, label in BROWSERS.items():
+        v = low.get(exe, 0)
+        if v >= 1.2 * GB:
+            n = lowc.get(exe)
+            add("warn" if v >= 2 * GB else "info", f"{fmt(v)} utilisés",
+                f"{label} utilise {fmt(v)}" + (f" ({n} processus)" if n else ""), BROWSER_TIPS[exe], size=v)
+    skip = set(PROTECTED) | set(BROWSERS) | {"vmmem", "vmmemwsl"}
+    if profile == "dev":
+        skip |= set(DEV_DEFAULT)
+    heavy = sorted(((n, v) for n, v in low.items() if n not in skip and v >= 800 * 1024 ** 2), key=lambda x: -x[1])[:3]
+    for n, v in heavy:
+        add("info", f"{fmt(v)} utilisés", f"{n} utilise {fmt(v)}",
+            "Si vous ne vous en servez pas en ce moment, fermez-le pour récupérer cette mémoire.", size=v)
+    if profile == "dev":
+        v = max(low.get("vmmem", 0), low.get("vmmemwsl", 0))
+        if v >= 2 * GB:
+            add("warn", f"{fmt(v)} utilisés", f"WSL2 / Docker utilise {fmt(v)}",
+                "Plafonnez sa mémoire avec le bouton « Config WSL2 / Docker » de l'onglet Mémoire.", "tab:mem", size=v)
+
+    opt = [e for e in ctx.get("startup") or [] if e["enabled"] and e["hint"] == "Optionnel"]
+    if opt:
+        total = sum(e["ram"] for e in opt)
+        names = ", ".join(e["name"] for e in opt[:5]) + ("…" if len(opt) > 5 else "")
+        add("info", f"≈ {fmt(total)} récupérables" if total else f"{len(opt)} éléments",
+            f"{len(opt)} application(s) de démarrage optionnelle(s)",
+            "Elles se lancent à chaque démarrage et restent en mémoire : " + names + ".", "tab:startup", size=total)
+    pending = ctx.get("tweaks") or []
+    if pending:
+        add("info", "RAM, vie privée, stabilité", f"{len(pending)} réglage(s) recommandé(s) pas encore appliqué(s)",
+            "Par exemple : " + ", ".join(pending[:4]) + ("…" if len(pending) > 4 else "") + ".", "tab:tweaks", size=10 ** 6)
+    safe_apps = [a for a in ctx.get("apps") or [] if a["risk"] == "safe"]
+    if safe_apps:
+        add("info", f"{len(safe_apps)} applications", "Applications préinstallées inutiles",
+            ", ".join(a["friendly"] for a in safe_apps[:6]) + ("…" if len(safe_apps) > 6 else "") +
+            ". Réinstallables à tout moment depuis le Microsoft Store.", "tab:apps", size=10 ** 5)
+    cl = ctx.get("cleanup")
+    if cl:
+        total = sum(cl.get(i["id"], 0) for i in CLEAN_ITEMS if i["default"])
+        if total >= 300 * 1024 ** 2:
+            add("info", f"{fmt(total)} récupérables", "Fichiers inutiles à nettoyer",
+                "Fichiers temporaires, caches de navigateurs et de Windows Update.", "tab:cleanup", size=total)
+    up = ctx.get("uptime")
+    if up and up >= 7 * 86400:
+        add("info", f"{int(up // 86400)} jours", "Votre PC n'a pas été redémarré depuis longtemps",
+            "Un redémarrage libère la mémoire accumulée. Choisissez « Redémarrer » : « Arrêter » ne remet pas "
+            "tout à zéro tant que le démarrage rapide est actif.", size=10 ** 4)
+
+    order = {"crit": 0, "warn": 1, "info": 2}
+    recs.sort(key=lambda r: (order[r["sev"]], -r["size"]))
+    if not recs:
+        add("info", "", "Rien d'urgent", "Votre PC est en bonne forme.")
+    return recs
+
 # END LOGIC
 
 
@@ -710,6 +1622,7 @@ class StartupTab(ttk.Frame):
         self.app = app
         self.entries = []
         self.loaded = False
+        self.pending_select = False
         self.base_summary = ""
 
         bar = ttk.Frame(self, padding=(10, 10, 10, 4))
@@ -742,10 +1655,17 @@ class StartupTab(ttk.Frame):
                        "passent en démarrage manuel et sont arrêtés immédiatement ; Windows ou vos outils "
                        "peuvent encore les lancer à la demande.").pack(fill="x")
 
+    def on_show(self):
+        if not self.loaded:
+            self.refresh()
+
+    def select_suggested(self):
+        self.select_optional()
+
     def refresh(self):
         self.loaded = True
         self.app.status.config(text="Analyse du démarrage…")
-        self.app.bg(lambda: collect_startup(self.app.svc_orig), self.fill)
+        self.app.bg(lambda: collect_startup(self.app.svc_orig, self.app.profile), self.fill)
 
     def fill(self, entries):
         self.entries = entries
@@ -760,6 +1680,9 @@ class StartupTab(ttk.Frame):
                              f"dont ≈ {fmt(opt)} marqués « Optionnel ».")
         self.summary.config(text=self.base_summary)
         self.app.status.config(text="Démarrage analysé.")
+        if self.pending_select:
+            self.pending_select = False
+            self.select_optional()
 
     def on_select(self, _=None):
         sel = [self.entries[int(i)] for i in self.tree.selection()]
@@ -812,33 +1735,41 @@ class TweaksTab(ttk.Frame):
         self.by_id = {t.id: t for t in self.tweaks}
         self.restore_done = False
 
-        bar = ttk.Frame(self, padding=(10, 10, 10, 4))
+        bar = ttk.Frame(self, padding=(10, 10, 10, 2))
         bar.pack(fill="x")
-        ttk.Button(bar, text="Appliquer", command=lambda: self.run("apply")).pack(side="left")
-        ttk.Button(bar, text="Restaurer", command=lambda: self.run("revert")).pack(side="left", padx=6)
-        ttk.Button(bar, text="Sélectionner les recommandés", command=self.select_rec).pack(side="left")
-        ttk.Button(bar, text="Rafraîchir", command=self.refresh).pack(side="left", padx=6)
+        ttk.Button(bar, text="⚡ Optimisation en 1 clic (recommandés)", command=self.one_click).pack(side="left")
+        ttk.Button(bar, text="Appliquer la sélection", command=lambda: self.run("apply")).pack(side="left", padx=6)
+        ttk.Button(bar, text="Restaurer la sélection", command=lambda: self.run("revert")).pack(side="left")
+        bar2 = ttk.Frame(self, padding=(10, 0, 10, 4))
+        bar2.pack(fill="x")
+        ttk.Button(bar2, text="Sélectionner les recommandés ★", command=self.select_rec).pack(side="left")
+        ttk.Button(bar2, text="Sélectionner tout ce qui est sûr", command=self.select_safe).pack(side="left", padx=6)
+        ttk.Button(bar2, text="Rafraîchir", command=self.refresh).pack(side="left")
 
-        self.tree = ttk.Treeview(self, columns=("state",), selectmode="extended")
-        self.tree.heading("#0", text="Tweak")
+        wrap = ttk.Frame(self)
+        wrap.pack(fill="both", expand=True, padx=10)
+        self.tree = ttk.Treeview(wrap, columns=("risk", "gain", "state"), selectmode="extended", height=11)
+        self.tree.heading("#0", text="Tweak  (★ = recommandé pour votre profil)")
+        self.tree.heading("risk", text="Risque")
+        self.tree.heading("gain", text="Gain")
         self.tree.heading("state", text="État")
-        self.tree.column("#0", width=620)
-        self.tree.column("state", width=130, anchor="center")
-        self.tree.pack(fill="both", expand=True, padx=10)
+        self.tree.column("#0", width=500)
+        self.tree.column("risk", width=70, anchor="center")
+        self.tree.column("gain", width=90, anchor="center")
+        self.tree.column("state", width=110, anchor="center")
+        sb = ttk.Scrollbar(wrap, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
         self.tree.tag_configure("on", foreground="#1e8c50")
         self.tree.tag_configure("na", foreground="#888888")
         self.tree.bind("<<TreeviewSelect>>", self.on_select)
-        cats = []
-        for t in self.tweaks:
-            if t.cat not in cats:
-                cats.append(t.cat)
-                self.tree.insert("", "end", iid="cat:" + t.cat, text=t.cat, open=True)
-            self.tree.insert("cat:" + t.cat, "end", iid=t.id, text=t.name + ("  ★" if t.rec else ""),
-                             values=("…",))
 
-        self.desc = ttk.Label(self, wraplength=840, justify="left", padding=(10, 6),
-                              text="★ = recommandé pour un poste de dev (stabilité, RAM minimale).")
-        self.desc.pack(fill="x")
+        self.desc = tk.Text(self, height=8, wrap="word", relief="solid", borderwidth=1, padx=10, pady=6,
+                            font=("Segoe UI", 9), state="disabled")
+        self.desc.tag_configure("h", font=("Segoe UI", 9, "bold"))
+        self.desc.pack(fill="x", padx=10, pady=6)
+        self.hello()
 
         tools = ttk.LabelFrame(self, text="Outils", padding=8)
         tools.pack(fill="x", padx=10, pady=(0, 8))
@@ -849,22 +1780,77 @@ class TweaksTab(ttk.Frame):
             ttk.Button(tools, text=txt, command=cmd).grid(row=i // 3, column=i % 3, sticky="ew", padx=4, pady=3)
         for c in range(3):
             tools.columnconfigure(c, weight=1)
+        self.rebuild()
 
-    # -- états
+    def on_show(self):
+        self.refresh()
+
+    # -- liste selon le profil
+    def rebuild(self):
+        prof = self.app.profile
+        self.tree.delete(*self.tree.get_children())
+        cats = []
+        for t in self.tweaks:
+            if not t.visible(prof):
+                continue
+            if t.cat not in cats:
+                cats.append(t.cat)
+                self.tree.insert("", "end", iid="cat:" + t.cat, text=t.cat, open=True)
+            self.tree.insert("cat:" + t.cat, "end", iid=t.id, text=t.name + ("   ★" if t.is_rec(prof) else ""),
+                             values=(RISK[t.risk], t.tag, "…"))
+        self.refresh()
+
     def refresh(self):
         for t in self.tweaks:
+            if not self.tree.exists(t.id):
+                continue
             st = t.state()
             txt, tag = (("✔ Appliqué", "on") if st else ("—", "")) if st is not None else ("N/A", "na")
-            self.tree.item(t.id, values=(txt,), tags=(tag,) if tag else ())
+            self.tree.item(t.id, values=(RISK[t.risk], t.tag, txt), tags=(tag,) if tag else ())
+
+    def visible_tweaks(self):
+        return [t for t in self.tweaks if t.visible(self.app.profile)]
+
+    # -- description en langage simple
+    def hello(self):
+        self.write([("Cliquez sur un tweak pour comprendre ce qu'il fait.\n", "h"),
+                    ("Chaque fiche explique : c'est quoi, ce que vous y gagnez, ce que vous perdez. "
+                     "Tout est réversible avec « Restaurer ».", "")])
+
+    def write(self, parts):
+        d = self.desc
+        d.config(state="normal")
+        d.delete("1.0", "end")
+        for text, tag in parts:
+            d.insert("end", text, tag) if tag else d.insert("end", text)
+        d.config(state="disabled")
 
     def on_select(self, _=None):
         ids = [i for i in self.tree.selection() if i in self.by_id]
         if len(ids) == 1:
             t = self.by_id[ids[0]]
-            self.desc.config(text=t.desc + (("\n⚠ " + t.warn) if t.warn else ""))
+            self.write([(t.name + "   (risque : " + RISK[t.risk] + ")\n", "h"),
+                        ("C'est quoi : ", "h"), (t.what + "\n", ""),
+                        ("Ce que vous y gagnez : ", "h"), (t.win + "\n", ""),
+                        ("Ce que vous perdez : ", "h"), (t.lose, "")])
+        elif len(ids) > 1:
+            self.write([(f"{len(ids)} tweaks sélectionnés.", "h")])
 
     def select_rec(self):
-        self.tree.selection_set([t.id for t in self.tweaks if t.rec and t.state() is False])
+        prof = self.app.profile
+        self.tree.selection_set([t.id for t in self.visible_tweaks() if t.is_rec(prof) and t.state() is False])
+
+    def select_safe(self):
+        self.tree.selection_set([t.id for t in self.visible_tweaks() if t.risk == "safe" and t.state() is False])
+
+    def one_click(self):
+        prof = self.app.profile
+        ids = [t.id for t in self.visible_tweaks() if t.is_rec(prof) and t.state() is False]
+        if not ids:
+            messagebox.showinfo("Optimisation", "Tout ce qui est recommandé est déjà appliqué.")
+            return
+        self.tree.selection_set(ids)
+        self.run("apply")
 
     # -- appliquer / restaurer
     def run(self, action):
@@ -873,9 +1859,9 @@ class TweaksTab(ttk.Frame):
             return
         apply_ = action == "apply"
         msg = f"{'Appliquer' if apply_ else 'Restaurer'} {len(sel)} tweak(s) ?"
-        warns = [f"• {t.name} : {t.warn}" for t in sel if t.warn and apply_]
+        warns = [f"• {t.name} : {t.lose}" for t in sel if t.risk != "safe" and apply_]
         if warns:
-            msg += "\n\nÀ savoir :\n" + "\n".join(warns)
+            msg += "\n\nÀ savoir avant de continuer :\n" + "\n".join(warns)
         if not messagebox.askyesno("Confirmer", msg):
             return
         first = apply_ and not self.restore_done
@@ -939,12 +1925,12 @@ class TweaksTab(ttk.Frame):
                              creationflags=0x10)  # CREATE_NEW_CONSOLE
 
     def t_def_add(self):
-        d = filedialog.askdirectory(title="Dossier à exclure de Defender (dossier de dev)")
+        d = filedialog.askdirectory(title="Dossier à exclure de Defender (dossier de confiance)")
         if not d:
             return
         d = os.path.normpath(d)
-        if not messagebox.askyesno("Sécurité", f"Defender n'analysera plus :\n{d}\n\nÀ réserver à vos dossiers "
-                                               "de projets de confiance. Continuer ?"):
+        if not messagebox.askyesno("Sécurité", f"Defender n'analysera plus :\n{d}\n\nÀ réserver à des dossiers "
+                                               "de confiance (vos projets). Continuer ?"):
             return
 
         def done(r):
@@ -970,6 +1956,537 @@ class TweaksTab(ttk.Frame):
         subprocess.run(["taskkill", "/f", "/im", "explorer.exe"], capture_output=True, creationflags=_NOWIN)
 
 
+def write_text(widget, parts):
+    widget.config(state="normal")
+    widget.delete("1.0", "end")
+    for text, tag in parts:
+        if tag:
+            widget.insert("end", text, tag)
+        else:
+            widget.insert("end", text)
+    widget.config(state="disabled")
+
+
+def make_text(parent, height):
+    t = tk.Text(parent, height=height, wrap="word", relief="solid", borderwidth=1, padx=10, pady=6,
+                font=("Segoe UI", 9), state="disabled")
+    t.tag_configure("h", font=("Segoe UI", 9, "bold"))
+    t.tag_configure("ok", foreground="#1e8c50")
+    t.tag_configure("warn", foreground="#c27a00")
+    t.tag_configure("bad", foreground="#c0392b")
+    return t
+
+
+class AnalyzeTab(ttk.Frame):
+    SEV = {"crit": "Urgent", "warn": "À voir", "info": "Info"}
+
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.app = app
+        self.recs = []
+        bar = ttk.Frame(self, padding=(10, 10, 10, 4))
+        bar.pack(fill="x")
+        self.btn = ttk.Button(bar, text="🔍 Analyser mon PC", command=self.run)
+        self.btn.pack(side="left")
+        self.pb = ttk.Progressbar(bar, mode="indeterminate", length=150)
+        ttk.Label(bar, foreground="#666666", text="  L'analyse ne modifie rien : elle propose des actions chiffrées."
+                  ).pack(side="left")
+
+        wrap = ttk.Frame(self)
+        wrap.pack(fill="both", expand=True, padx=10)
+        self.tree = ttk.Treeview(wrap, columns=("sev", "impact", "title"), show="headings", selectmode="browse")
+        for c, t, w, a in (("sev", "Priorité", 70, "center"), ("impact", "Impact", 150, "w"),
+                           ("title", "Recommandation", 640, "w")):
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=w, anchor=a)
+        sb = ttk.Scrollbar(wrap, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.tree.tag_configure("crit", foreground="#c0392b")
+        self.tree.tag_configure("warn", foreground="#c27a00")
+        self.tree.tag_configure("info", foreground="#2c3e50")
+        self.tree.bind("<<TreeviewSelect>>", self.on_select)
+
+        self.detail = make_text(self, 5)
+        self.detail.pack(fill="x", padx=10, pady=6)
+        write_text(self.detail, [("Cliquez sur « Analyser mon PC » : l'analyse prend de quelques secondes à une "
+                                  "minute (lecture des journaux Windows, des disques et des caches).", "")])
+        self.act_btn = ttk.Button(self, text="Ouvrir", command=self.act, state="disabled")
+        self.act_btn.pack(anchor="e", padx=10, pady=(0, 8))
+
+    def run(self):
+        self.btn.state(["disabled"])
+        self.pb.pack(side="left", padx=10)
+        self.pb.start(12)
+        self.app.status.config(text="Analyse en cours…")
+        p = self.app
+        self.app.bg(lambda: build_recommendations(gather_context(p.profile, p.svc_orig, p.removed_apps), p.profile),
+                    self.done, self.finish)
+
+    def finish(self):
+        self.pb.stop()
+        self.pb.pack_forget()
+        self.btn.state(["!disabled"])
+
+    def done(self, recs):
+        self.finish()
+        self.recs = recs
+        self.tree.delete(*self.tree.get_children())
+        for i, r in enumerate(recs):
+            self.tree.insert("", "end", iid=str(i), tags=(r["sev"],),
+                             values=(self.SEV[r["sev"]], r["impact"], r["title"]))
+        n = sum(1 for r in recs if r["sev"] != "info")
+        self.app.status.config(text=f"Analyse terminée : {len(recs)} recommandation(s), dont {n} à traiter en priorité.")
+        if recs:
+            self.tree.selection_set("0")
+
+    def on_select(self, _=None):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        r = self.recs[int(sel[0])]
+        write_text(self.detail, [(r["title"] + "\n", "h"), (r["detail"], "")])
+        labels = {"tab:startup": "Ouvrir l'onglet Démarrage", "tab:tweaks": "Ouvrir l'onglet Tweaks",
+                  "tab:apps": "Ouvrir l'onglet Applications", "tab:cleanup": "Ouvrir le Nettoyage",
+                  "tab:diag": "Ouvrir le Diagnostic", "tab:mem": "Ouvrir l'onglet Mémoire",
+                  "free": "Libérer la RAM maintenant"}
+        a = r["action"]
+        self.act_btn.config(text=labels.get(a, "Ouvrir"), state="normal" if a else "disabled")
+
+    def act(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        a, app = self.recs[int(sel[0])]["action"], self.app
+        if a == "free":
+            app.do_free()
+        elif a == "tab:mem":
+            app.goto(app.mem_tab)
+        elif a == "tab:diag":
+            app.goto(app.diag_tab)
+        elif a == "tab:cleanup":
+            app.goto(app.cleanup_tab)
+        elif a == "tab:tweaks":
+            app.goto(app.tweaks_tab)
+            app.tweaks_tab.select_rec()
+        elif a in ("tab:startup", "tab:apps"):
+            tab = app.startup_tab if a == "tab:startup" else app.apps_tab
+            app.goto(tab)
+            if tab.loaded:
+                tab.select_suggested()
+            else:
+                tab.pending_select = True
+
+
+class HistoryTab(ttk.Frame):
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.app = app
+        self.pts, self.xs, self.geom = [], [], None
+        bar = ttk.Frame(self, padding=(10, 10, 10, 4))
+        bar.pack(fill="x")
+        ttk.Label(bar, text="Période :").pack(side="left")
+        self.range = ttk.Combobox(bar, values=("1 h", "3 h", "6 h", "12 h"), state="readonly", width=6)
+        self.range.set("3 h")
+        self.range.pack(side="left", padx=6)
+        self.range.bind("<<ComboboxSelected>>", lambda e: self.redraw())
+        ttk.Label(bar, foreground="#666666", text="Une mesure par minute, conservée 12 h même après redémarrage "
+                  "de l'application. Survolez la courbe pour voir qui consommait.").pack(side="left", padx=10)
+        self.canvas = tk.Canvas(self, background="#ffffff", highlightthickness=1, highlightbackground="#cccccc",
+                                height=260)
+        self.canvas.pack(fill="both", expand=True, padx=10)
+        self.canvas.bind("<Configure>", lambda e: self.redraw())
+        self.canvas.bind("<Motion>", self.on_move)
+        self.canvas.bind("<Leave>", lambda e: self.canvas.delete("hover"))
+
+        ttk.Label(self, text="Les plus gros pics sur la période", padding=(10, 8, 10, 2),
+                  font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        self.peaks = ttk.Treeview(self, columns=("time", "pct", "used", "top"), show="headings", height=5)
+        for c, t, w, a in (("time", "Heure", 90, "w"), ("pct", "RAM utilisée", 110, "e"),
+                           ("used", "Quantité", 100, "e"), ("top", "Plus gros processus à ce moment", 520, "w")):
+            self.peaks.heading(c, text=t)
+            self.peaks.column(c, width=w, anchor=a)
+        self.peaks.pack(fill="x", padx=10, pady=(0, 10))
+
+    def hours(self):
+        return int(self.range.get().split()[0])
+
+    def on_show(self):
+        self.after(50, self.redraw)
+
+    def redraw(self):
+        c = self.canvas
+        c.delete("all")
+        w, h = max(c.winfo_width(), 300), max(c.winfo_height(), 180)
+        L, R, T, B = 46, 14, 14, 28
+        now = time.time()
+        span = self.hours() * 3600
+        t0 = now - span
+        self.pts = [p for p in self.app.hist if p[0] >= t0]
+        pw, ph = w - L - R, h - T - B
+        self.geom = (L, T, pw, ph, t0, span)
+
+        def y_of(pct):
+            return T + (1 - pct / 100) * ph
+
+        for pct in (0, 25, 50, 75, 100):
+            c.create_line(L, y_of(pct), w - R, y_of(pct), fill="#e3e3e3")
+            c.create_text(L - 6, y_of(pct), text=f"{pct} %", anchor="e", fill="#777777", font=("Segoe UI", 8))
+        for i in range(7):
+            ts = t0 + i * span / 6
+            x = L + i * pw / 6
+            c.create_line(x, T, x, T + ph, fill="#f0f0f0")
+            c.create_text(x, T + ph + 12, text=time.strftime("%H:%M", time.localtime(ts)), fill="#777777",
+                          font=("Segoe UI", 8))
+        thr = self.app.thr()
+        c.create_line(L, y_of(thr), w - R, y_of(thr), fill="#c0392b", dash=(4, 3))
+        c.create_text(w - R - 4, y_of(thr) - 8, text=f"seuil auto {thr} %", anchor="e", fill="#c0392b",
+                      font=("Segoe UI", 8))
+        if len(self.pts) < 2:
+            c.create_text(w / 2, h / 2, text="Pas encore assez de données : une mesure est prise chaque minute.",
+                          fill="#777777")
+            self.xs = []
+            self.fill_peaks(t0)
+            return
+        self.xs = [L + (p[0] - t0) / span * pw for p in self.pts]
+        ys = [y_of(p[1]) for p in self.pts]
+        flat = [v for xy in zip(self.xs, ys) for v in xy]
+        c.create_polygon([self.xs[0], T + ph] + flat + [self.xs[-1], T + ph], fill="#d5f0e0", outline="")
+        c.create_line(*flat, fill="#1e8c50", width=2)
+        self.fill_peaks(t0)
+
+    def fill_peaks(self, t0):
+        self.peaks.delete(*self.peaks.get_children())
+        for p in top_peaks(self.app.hist, t0):
+            self.peaks.insert("", "end", values=(time.strftime("%d/%m %H:%M", time.localtime(p[0])),
+                                                 f"{p[1]:.0f} %", fmt(p[2] * 1048576),
+                                                 f"{p[3]} ({fmt(p[4] * 1048576)})" if p[3] else "—"))
+
+    def on_move(self, ev):
+        c = self.canvas
+        c.delete("hover")
+        if not self.xs or not self.geom:
+            return
+        i = min(range(len(self.xs)), key=lambda k: abs(self.xs[k] - ev.x))
+        p, x = self.pts[i], self.xs[i]
+        L, T, pw, ph, _t0, _span = self.geom
+        c.create_line(x, T, x, T + ph, fill="#888888", tags="hover")
+        txt = (f"{time.strftime('%H:%M', time.localtime(p[0]))} · {p[1]:.0f} % ({fmt(p[2] * 1048576)})" +
+               (f" · plus gros : {p[3]} ({fmt(p[4] * 1048576)})" if p[3] else ""))
+        anchor = "e" if x > L + pw / 2 else "w"
+        c.create_text(x + (-6 if anchor == "e" else 6), T + 8, text=txt, anchor=anchor, tags="hover",
+                      font=("Segoe UI", 9, "bold"), fill="#222222")
+
+
+class AppsTab(ttk.Frame):
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.app = app
+        self.items = []
+        self.loaded = False
+        self.pending_select = False
+        bar = ttk.Frame(self, padding=(10, 10, 10, 4))
+        bar.pack(fill="x")
+        ttk.Button(bar, text="Désinstaller la sélection", command=self.uninstall).pack(side="left")
+        ttk.Button(bar, text="Réinstaller la sélection", command=self.reinstall).pack(side="left", padx=6)
+        ttk.Button(bar, text="Sélectionner tout ce qui est sûr", command=self.select_suggested).pack(side="left")
+        ttk.Button(bar, text="Rafraîchir", command=self.refresh).pack(side="left", padx=6)
+
+        wrap = ttk.Frame(self)
+        wrap.pack(fill="both", expand=True, padx=10)
+        cols = ("name", "risk", "state", "desc")
+        self.tree = ttk.Treeview(wrap, columns=cols, show="headings", selectmode="extended")
+        for c, t, w, a in (("name", "Application", 230, "w"), ("risk", "Risque", 70, "center"),
+                           ("state", "État", 90, "center"), ("desc", "À quoi ça sert", 480, "w")):
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=w, anchor=a)
+        sb = ttk.Scrollbar(wrap, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.tree.tag_configure("gone", foreground="#888888")
+        ttk.Label(self, padding=(10, 8), foreground="#555555", wraplength=860, justify="left",
+                  text="Désinstaller une application du Store est réversible : « Réinstaller » la remet en place "
+                       "ou ouvre sa page dans le Microsoft Store. Seules les applications de cette liste peuvent "
+                       "être touchées, jamais les composants essentiels de Windows. Une grosse mise à jour de "
+                       "Windows peut en réinstaller certaines.").pack(fill="x")
+
+    def on_show(self):
+        if not self.loaded:
+            self.refresh()
+
+    def refresh(self):
+        self.loaded = True
+        self.app.status.config(text="Lecture des applications installées…")
+        self.app.bg(list_apps, self.fill)
+
+    def fill(self, installed):
+        removed = self.app.removed_apps
+        names = {a["name"] for a in installed}
+        for n in [n for n in removed if n in names]:  # réinstallée entre-temps (Store, mise à jour…)
+            removed.pop(n)
+        items = list(installed)
+        for n, info in removed.items():
+            cat = catalog_lookup(n)
+            items.append(dict(name=n, pfn=info.get("pfn", ""), friendly=info.get("friendly", n),
+                              risk=cat[1] if cat else "mod", desc=cat[2] if cat else "", state="Supprimée"))
+        self.items = items
+        self.tree.delete(*self.tree.get_children())
+        for i, a in enumerate(items):
+            self.tree.insert("", "end", iid=str(i), tags=() if a["state"] == "Installée" else ("gone",),
+                             values=(a["friendly"], RISK[a["risk"]], a["state"], a["desc"]))
+        self.app.status.config(text=f"{len(installed)} application(s) retirable(s) détectée(s).")
+        if self.pending_select:
+            self.pending_select = False
+            self.select_suggested()
+
+    def select_suggested(self):
+        self.tree.selection_set([str(i) for i, a in enumerate(self.items)
+                                 if a["state"] == "Installée" and a["risk"] == "safe"])
+
+    def selected(self, state):
+        return [self.items[int(i)] for i in self.tree.selection() if self.items[int(i)]["state"] == state]
+
+    def uninstall(self):
+        sel = self.selected("Installée")
+        if not sel:
+            return
+        msg = f"Désinstaller {len(sel)} application(s) ?\n\n" + "\n".join("• " + a["friendly"] for a in sel[:12])
+        risky = [a for a in sel if a["risk"] != "safe"]
+        if risky:
+            msg += "\n\nÀ savoir :\n" + "\n".join(f"• {a['friendly']} : {a['desc']}" for a in risky)
+        if not messagebox.askyesno("Confirmer", msg):
+            return
+        self.app.status.config(text="Désinstallation en cours…")
+
+        def job():
+            return [(a,) + remove_app(a["name"]) for a in sel]
+
+        self.app.bg(job, self.removed_done)
+
+    def removed_done(self, res):
+        for a, ok, _err in res:
+            if ok:
+                self.app.removed_apps[a["name"]] = dict(pfn=a["pfn"], friendly=a["friendly"])
+        self.app.save()
+        bad = [f"• {a['friendly']} : {err or 'refusée'}" for a, ok, err in res if not ok]
+        n = sum(1 for _a, ok, _e in res if ok)
+        self.refresh()
+        text = f"{n} application(s) désinstallée(s)." + (("\n\nÉchecs :\n" + "\n".join(bad)) if bad else "")
+        (messagebox.showwarning if bad else messagebox.showinfo)("Résultat", text)
+
+    def reinstall(self):
+        sel = self.selected("Supprimée")
+        if not sel:
+            return
+        self.app.status.config(text="Réinstallation en cours…")
+
+        def job():
+            return [(a, restore_app(a["name"], a["pfn"])) for a in sel]
+
+        def done(res):
+            for a, st in res:
+                if st == "restored":
+                    self.app.removed_apps.pop(a["name"], None)
+            self.app.save()
+            self.refresh()
+            lines = [f"• {a['friendly']} : " + {"restored": "réinstallée", "store": "page du Microsoft Store ouverte "
+                     "(cliquez sur Installer)", "fail": "échec"}[st] for a, st in res]
+            messagebox.showinfo("Résultat", "\n".join(lines))
+
+        self.app.bg(job, done)
+
+
+class CleanupTab(ttk.Frame):
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.app = app
+        self.sizes = {}
+        self.scanned = False
+        self.by_id = {i["id"]: i for i in CLEAN_ITEMS}
+        bar = ttk.Frame(self, padding=(10, 10, 10, 4))
+        bar.pack(fill="x")
+        ttk.Button(bar, text="Analyser", command=self.scan).pack(side="left")
+        ttk.Button(bar, text="Nettoyer la sélection", command=self.clean).pack(side="left", padx=6)
+        ttk.Button(bar, text="Sélection par défaut", command=self.select_default).pack(side="left")
+        wrap = ttk.Frame(self)
+        wrap.pack(fill="both", expand=True, padx=10)
+        self.tree = ttk.Treeview(wrap, columns=("name", "size", "risk", "desc"), show="headings",
+                                 selectmode="extended")
+        for c, t, w, a in (("name", "Élément", 250, "w"), ("size", "Récupérable", 100, "e"),
+                           ("risk", "Risque", 70, "center"), ("desc", "Détail", 440, "w")):
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=w, anchor=a)
+        sb = ttk.Scrollbar(wrap, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.tree.bind("<<TreeviewSelect>>", self.on_select)
+        self.total = ttk.Label(self, padding=(10, 8), font=("Segoe UI", 10, "bold"))
+        self.total.pack(fill="x")
+        ttk.Label(self, padding=(10, 0, 10, 8), foreground="#555555", wraplength=860, justify="left",
+                  text="Rien n'est supprimé avant votre confirmation. Les éléments à risque modéré ne sont jamais "
+                       "cochés d'office. Les fichiers en cours d'utilisation sont ignorés.").pack(fill="x")
+
+    def on_show(self):
+        if not self.scanned:
+            self.scan()
+
+    def scan(self):
+        self.scanned = True
+        self.app.status.config(text="Analyse des fichiers inutiles…")
+        self.app.bg(scan_all_cleanup, self.fill)
+
+    def fill(self, sizes):
+        self.sizes = sizes
+        self.tree.delete(*self.tree.get_children())
+        for item in CLEAN_ITEMS:
+            self.tree.insert("", "end", iid=item["id"],
+                             values=(item["name"], fmt(sizes.get(item["id"], 0)), RISK[item["risk"]], item["desc"]))
+        self.select_default()
+        self.app.status.config(text="Analyse terminée.")
+
+    def select_default(self):
+        self.tree.selection_set([i["id"] for i in CLEAN_ITEMS if i["default"] and self.sizes.get(i["id"], 0) > 0])
+        self.on_select()
+
+    def on_select(self, _=None):
+        sel = self.tree.selection()
+        total = sum(self.sizes.get(i, 0) for i in sel)
+        self.total.config(text=f"Sélection : {fmt(total)} récupérables" if sel else "Aucune sélection")
+
+    def clean(self):
+        sel = [self.by_id[i] for i in self.tree.selection()]
+        if not sel:
+            return
+        total = sum(self.sizes.get(i["id"], 0) for i in sel)
+        msg = f"Nettoyer {len(sel)} élément(s) ({fmt(total)}) ?\n\n" + "\n".join("• " + i["name"] for i in sel)
+        risky = [i for i in sel if i["risk"] != "safe"]
+        if risky:
+            msg += "\n\nÀ savoir :\n" + "\n".join(f"• {i['name']} : {i['desc']}" for i in risky)
+        if not messagebox.askyesno("Confirmer", msg):
+            return
+        self.app.status.config(text="Nettoyage en cours…")
+
+        def job():
+            return sum(clean_item(i) for i in sel)
+
+        def done(freed):
+            self.app.status.config(text=f"{fmt(freed)} libérés.")
+            messagebox.showinfo("Nettoyage", f"{fmt(freed)} libérés.")
+            self.scan()
+
+        self.app.bg(job, done)
+
+
+class DiagTab(ttk.Frame):
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.app = app
+        self.loaded = False
+        bar = ttk.Frame(self, padding=(10, 10, 10, 2))
+        bar.pack(fill="x")
+        ttk.Button(bar, text="Analyser la stabilité (30 jours)", command=self.refresh).pack(side="left")
+        ttk.Button(bar, text="Test de la RAM (Windows)", command=self.t_mem).pack(side="left", padx=6)
+        ttk.Button(bar, text="Vérifier le disque C:", command=self.t_chkdsk).pack(side="left")
+        ttk.Button(bar, text="Journal des événements", command=lambda: os.startfile("eventvwr.msc")
+                   ).pack(side="left", padx=6)
+        self.verdict = ttk.Label(self, font=("Segoe UI", 11, "bold"), padding=(10, 6))
+        self.verdict.pack(fill="x")
+        self.info = make_text(self, 11)
+        self.info.pack(fill="x", padx=10)
+        write_text(self.info, [("Analyse en attente…", "")])
+
+        wrap = ttk.Frame(self)
+        wrap.pack(fill="both", expand=True, padx=10, pady=8)
+        self.tree = ttk.Treeview(wrap, columns=("time", "type", "detail", "tip"), show="headings", height=7)
+        for c, t, w in (("time", "Date", 90), ("type", "Type", 170), ("detail", "Détail", 260),
+                        ("tip", "Piste", 380)):
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=w, anchor="w")
+        sb = ttk.Scrollbar(wrap, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+
+    def on_show(self):
+        if not self.loaded:
+            self.refresh()
+
+    def refresh(self):
+        self.loaded = True
+        self.verdict.config(text="Analyse en cours… (lecture des journaux Windows, jusqu'à une minute)",
+                            foreground="#666666")
+        self.app.status.config(text="Analyse de la stabilité…")
+
+        def job():
+            res = {}
+            for key, fn in (("events", lambda: summarize_events(scan_events(30))), ("smart", smart_report),
+                            ("disks", disk_report)):
+                try:
+                    res[key] = fn()
+                except Exception:
+                    res[key] = None
+            res["uptime"] = time.time() - psutil.boot_time()
+            return res
+
+        self.app.bg(job, self.render)
+
+    def render(self, res):
+        colors = {"ok": "#1e8c50", "warn": "#c27a00", "bad": "#c0392b"}
+        parts = []
+        ev = res.get("events")
+        self.tree.delete(*self.tree.get_children())
+        if ev is None:
+            self.verdict.config(text="Journaux Windows illisibles (droits administrateur nécessaires ?)",
+                                foreground=colors["warn"])
+        else:
+            label, level = ev["verdict"]
+            self.verdict.config(text=f"Stabilité sur 30 jours : {label}", foreground=colors[level])
+            for r in ev["rows"]:
+                self.tree.insert("", "end", values=(r["time"], r["label"], r["detail"], r["tip"]))
+            c = ev["counts"]
+            parts += [("Résumé\n", "h"),
+                      (", ".join(f"{c[k]} × {KIND_LABEL[k].lower()}" for k in KIND_LABEL if c.get(k)) or
+                       "Aucun incident enregistré.", ""), ("\n", "")]
+            if ev["apps"]:
+                parts.append(("Applications qui plantent le plus : " +
+                              ", ".join(f"{n} ({k})" for n, k in ev["apps"]) + "\n", ""))
+            if ev["services"]:
+                parts.append(("Services instables : " + ", ".join(f"{n} ({k})" for n, k in ev["services"]) + "\n", ""))
+        parts.append(("\nDisques physiques (SMART)\n", "h"))
+        smart = res.get("smart")
+        if smart:
+            for s in smart:
+                extra = [f"{s['temp']} °C"] if s["temp"] is not None else []
+                if s["wear"] is not None:
+                    extra.append(f"usure {s['wear']} %")
+                if s["hours"] is not None:
+                    extra.append(f"{s['hours']} h d'utilisation")
+                parts.append((f"{s['name']} ({s['media']}, {fmt(s['size'])}) : santé {s['health']}"
+                              + ("  ·  " + "  ·  ".join(extra) if extra else "") + "\n", s["sev"]))
+        else:
+            parts.append(("Informations SMART indisponibles (droits administrateur ou disque non compatible).\n", ""))
+        parts.append(("\nEspace libre\n", "h"))
+        for d in res.get("disks") or []:
+            parts.append((f"{d['mount']} : {fmt(d['free'])} libres sur {fmt(d['total'])} ({d['free_pct']:.0f} %)\n",
+                          d["sev"]))
+        days, rem = divmod(int(res["uptime"]), 86400)
+        parts.append((f"\nTemps d'activité : {days} j {rem // 3600} h" +
+                      ("  (un redémarrage est conseillé)" if days >= 7 else "") + "\n", "warn" if days >= 7 else ""))
+        write_text(self.info, parts)
+        self.app.status.config(text="Analyse de stabilité terminée.")
+
+    def t_mem(self):
+        if messagebox.askyesno("Test de la RAM", "Windows doit redémarrer pour tester la mémoire (quelques minutes). "
+                                                 "Enregistrez votre travail avant de continuer. Lancer l'outil ?"):
+            subprocess.Popen(["mdsched.exe"])
+
+    def t_chkdsk(self):
+        subprocess.Popen(["cmd", "/k", "chkdsk C: /scan"], creationflags=0x10)  # CREATE_NEW_CONSOLE
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -983,16 +2500,30 @@ class App(tk.Tk):
         self.q = queue.Queue()
         self.tray = None
         self.svc_orig = dict(self.cfg.get("svc_orig", {}))
+        self.profile = self.cfg.get("profile", "dev")  # "user" ou "dev"
+        self.removed_apps = dict(self.cfg.get("removed_apps", {}))
+        self.hist = hist_load()
 
         # --- barre d'état (en bas) puis onglets
         self.status = ttk.Label(self, text="Administrateur : " + ("oui" if is_admin() else
                                 "non (purge de la standby list, services et tweaks système indisponibles)"),
                                 padding=(10, 4, 10, 8))
         self.status.pack(side="bottom", fill="x")
+        prof = ttk.Frame(self, padding=(10, 8, 10, 0))
+        prof.pack(fill="x")
+        ttk.Label(prof, text="Profil :").pack(side="left")
+        self.prof_box = ttk.Combobox(prof, values=("Utilisateur", "Développeur"), state="readonly", width=14)
+        self.prof_box.set("Utilisateur" if self.profile == "user" else "Développeur")
+        self.prof_box.pack(side="left", padx=6)
+        self.prof_box.bind("<<ComboboxSelected>>", self.on_profile)
+        ttk.Label(prof, foreground="#666666",
+                  text="Utilisateur : RAM libérée au maximum, conseils simplifiés.  "
+                       "Développeur : outils de dev épargnés, options en plus.").pack(side="left", padx=6)
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill="both", expand=True)
         mem = ttk.Frame(self.nb)
         self.nb.add(mem, text="  Mémoire  ")
+        self.mem_tab = mem
 
         # --- jauge RAM
         top = ttk.Frame(mem, padding=10)
@@ -1034,10 +2565,18 @@ class App(tk.Tk):
             self.tree.column(c, width=w, anchor="w" if c == "name" else "e")
         self.tree.pack(fill="both", expand=True, padx=10, pady=(0, 6))
 
+        self.analyze_tab = AnalyzeTab(self.nb, self)
+        self.history_tab = HistoryTab(self.nb, self)
         self.startup_tab = StartupTab(self.nb, self)
-        self.nb.add(self.startup_tab, text="  Démarrage  ")
         self.tweaks_tab = TweaksTab(self.nb, self)
-        self.nb.add(self.tweaks_tab, text="  Tweaks  ")
+        self.apps_tab = AppsTab(self.nb, self)
+        self.cleanup_tab = CleanupTab(self.nb, self)
+        self.diag_tab = DiagTab(self.nb, self)
+        for tab, title in ((self.analyze_tab, "Analyse"), (self.history_tab, "Historique"),
+                           (self.startup_tab, "Démarrage"), (self.tweaks_tab, "Tweaks"),
+                           (self.apps_tab, "Applications"), (self.cleanup_tab, "Nettoyage"),
+                           (self.diag_tab, "Diagnostic")):
+            self.nb.add(tab, text="  " + title + "  ")
         self.nb.bind("<<NotebookTabChanged>>", self.on_tab)
 
         for v in (self.use_spare, self.auto, self.threshold):
@@ -1048,6 +2587,7 @@ class App(tk.Tk):
         if "--tray" in sys.argv and self.tray:
             self.withdraw()
         self.poll_queue()
+        self.after(4000, self.sample)
         self.refresh()
 
     # -- rafraîchissement
@@ -1079,7 +2619,8 @@ class App(tk.Tk):
     def do_free(self, silent=False):
         self.status.config(text="Libération en cours…")
         self.update_idletasks()
-        trimmed, purged, gained = free_memory(self.spare, self.use_spare.get())
+        trimmed, purged, gained = free_memory(self.spare, self.use_spare.get(),
+                                              20 if self.profile == "user" else MIN_TRIM_MB)
         msg = (f"{trimmed} processus allégés, standby list "
                f"{'purgée' if purged else 'non purgée (droits admin requis)'}, "
                f"gain immédiat : {fmt(max(gained, 0))}")
@@ -1126,21 +2667,57 @@ class App(tk.Tk):
     # -- onglets et tâches de fond
     def on_tab(self, _=None):
         w = self.nametowidget(self.nb.select())
-        if w is self.startup_tab and not self.startup_tab.loaded:
-            self.startup_tab.refresh()
-        elif w is self.tweaks_tab:
-            self.tweaks_tab.refresh()
+        if hasattr(w, "on_show"):
+            w.on_show()
 
-    def bg(self, fn, cb):
+    def goto(self, widget):
+        self.nb.select(widget)
+
+    def on_profile(self, _=None):
+        self.profile = "user" if self.prof_box.get() == "Utilisateur" else "dev"
+        self.use_spare.set(self.profile == "dev")  # un utilisateur n'a pas d'outils de dev à épargner
+        self.save()
+        self.tweaks_tab.rebuild()
+        self.startup_tab.loaded = False
+        self.on_tab()
+
+    def bg(self, fn, cb, on_err=None):
         # exécute fn dans un thread ; cb(résultat) est rappelé dans le thread de l'interface
         def run():
             try:
                 r = fn()
             except Exception as ex:
-                self.q.put(lambda e=ex: self.show_error(e))
+                def fail(e=ex):
+                    if on_err:
+                        on_err()
+                    self.show_error(e)
+                self.q.put(fail)
                 return
             self.q.put(lambda: cb(r))
         threading.Thread(target=run, daemon=True).start()
+
+    def sample(self):
+        # une mesure de RAM par minute pour l'onglet Historique
+        def job():
+            vm = psutil.virtual_memory()
+            top = ("", 0)
+            for n, g in snapshot().items():
+                if n.lower() not in PROTECTED and g["rss"] > top[1]:
+                    top = (n, g["rss"])
+            return [int(time.time()), round(vm.percent, 1), int(vm.used / 1048576), top[0], int(top[1] / 1048576)]
+
+        def done(row):
+            self.hist = hist_prune(self.hist + [row])
+            self.n_samples = getattr(self, "n_samples", 0) + 1
+            if self.n_samples % 5 == 0:
+                hist_save(self.hist)
+            if self.state() != "withdrawn" and self.nametowidget(self.nb.select()) is self.history_tab:
+                self.history_tab.redraw()
+
+        try:
+            self.bg(job, done)
+        finally:
+            self.after(60000, self.sample)
 
     def show_error(self, ex):
         self.status.config(text="Erreur : " + str(ex))
@@ -1156,7 +2733,8 @@ class App(tk.Tk):
     def save(self, *_):
         save_settings({"spare": sorted(self.spare), "use_spare": self.use_spare.get(),
                        "auto": self.auto.get(), "threshold": self.thr(),
-                       "svc_orig": self.svc_orig})
+                       "svc_orig": self.svc_orig, "profile": self.profile,
+                       "removed_apps": self.removed_apps})
 
     def toggle_autostart(self):
         want = self.autostart.get()
@@ -1206,6 +2784,7 @@ class App(tk.Tk):
             self.quit_app()
 
     def quit_app(self):
+        hist_save(self.hist)
         if self.tray:
             self.tray.stop()
         self.destroy()
