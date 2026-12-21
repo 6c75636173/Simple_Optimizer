@@ -60,9 +60,9 @@ class App(tk.Tk):
                                 padding=(10, 4, 10, 8))
         self.status.pack(side="bottom", fill="x")
         if not is_admin():
-            banner = tk.Frame(self, background="#fff3cd")
+            banner = tk.Frame(self, background="#3a2f12")
             banner.pack(fill="x")
-            tk.Label(banner, background="#fff3cd", foreground="#664d03", anchor="w", wraplength=700, justify="left",
+            tk.Label(banner, background="#3a2f12", foreground="#ffd666", anchor="w", wraplength=700, justify="left",
                      text="Mode limité : tweaks système, règles CPU persistantes, services, SMART… nécessitent "
                           "les droits administrateur.").pack(side="left", padx=10, pady=4)
             ttk.Button(banner, text="Relancer en administrateur", command=self.relaunch_admin
@@ -74,7 +74,7 @@ class App(tk.Tk):
         self.prof_box.set("Utilisateur" if self.profile == "user" else "Développeur")
         self.prof_box.pack(side="left", padx=6)
         self.prof_box.bind("<<ComboboxSelected>>", self.on_profile)
-        ttk.Label(prof, foreground="#666666",
+        ttk.Label(prof, foreground="#9aa4b8",
                   text="Utilisateur : RAM libérée au maximum, conseils simplifiés.  "
                        "Développeur : outils de dev épargnés, options en plus.").pack(side="left", padx=6)
         self.nb = ttk.Notebook(self)

@@ -1,8 +1,21 @@
-"""Thème clair et moderne de l'application (toutes les couleurs sont ici)."""
+"""Thème sombre et moderne de l'application (toutes les couleurs sont ici)."""
+import ctypes
 from tkinter import font as tkfont, ttk
 
-BG, CARD, TEXT, MUTED = "#f4f6fb", "#ffffff", "#1f2937", "#6b7280"
-ACCENT, HOVER, SOFT, LINE = "#2563eb", "#1d4ed8", "#dbeafe", "#dde3ee"
+BG, CARD, TEXT, MUTED = "#11151e", "#1a1f2b", "#e5e9f2", "#9aa4b8"
+ACCENT, HOVER, SOFT, LINE = "#2563eb", "#3b76f0", "#26344f", "#2e3647"
+HEAD, TAB_ON = "#222938", "#7cacff"
+
+
+def dark_title_bar(window):
+    """Barre de titre sombre (Windows 10 récent et 11) ; sans effet ailleurs."""
+    try:
+        window.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
+        on = ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(on), ctypes.sizeof(on))
+    except Exception:
+        pass
 
 
 def apply_theme(root):
@@ -17,31 +30,35 @@ def apply_theme(root):
 
     st.configure("TButton", background=ACCENT, foreground="white", bordercolor=ACCENT,
                  lightcolor=ACCENT, darkcolor=ACCENT, focuscolor="white", padding=(14, 6))
-    colors = [("disabled", "#b8c2d6"), ("pressed", HOVER), ("active", HOVER)]
+    colors = [("disabled", LINE), ("pressed", HOVER), ("active", HOVER)]
     st.map("TButton", background=colors, bordercolor=colors, lightcolor=colors, darkcolor=colors,
-           foreground=[("disabled", "white")])
+           foreground=[("disabled", MUTED)])
 
     st.configure("TNotebook", background=BG, borderwidth=0, tabmargins=(8, 6, 8, 0))
     st.configure("TNotebook.Tab", background=BG, foreground=MUTED, padding=(12, 7), borderwidth=0)
     st.map("TNotebook.Tab", background=[("selected", CARD), ("active", SOFT)],
-           foreground=[("selected", ACCENT), ("active", TEXT)])
+           foreground=[("selected", TAB_ON), ("active", TEXT)])
 
     st.configure("Treeview", background=CARD, fieldbackground=CARD, rowheight=row, borderwidth=1)
     st.map("Treeview", background=[("selected", SOFT)], foreground=[("selected", TEXT)])
-    st.configure("Treeview.Heading", background="#eaeef6", foreground=MUTED, relief="flat", padding=(8, 6))
+    st.configure("Treeview.Heading", background=HEAD, foreground=MUTED, relief="flat", padding=(8, 6))
     st.map("Treeview.Heading", background=[("active", SOFT)])
 
-    st.configure("TCombobox", padding=4, arrowcolor=ACCENT)
+    st.configure("TCombobox", padding=4, arrowcolor=TAB_ON, background=CARD, foreground=TEXT)
     st.map("TCombobox", fieldbackground=[("readonly", CARD)],
-           selectbackground=[("readonly", CARD)], selectforeground=[("readonly", TEXT)])
+           selectbackground=[("readonly", CARD)], selectforeground=[("readonly", TEXT)], foreground=[("readonly", TEXT)])
     for widget in ("TCheckbutton", "TRadiobutton"):
         st.configure(widget, indicatorbackground=CARD, indicatorforeground=ACCENT, padding=3)
         st.map(widget, background=[("active", BG)])
     st.configure("TProgressbar", background=ACCENT, bordercolor=LINE, thickness=10)
-    st.configure("TScrollbar", background="#c7d0e0", troughcolor=BG, borderwidth=0, arrowcolor=MUTED)
+    st.configure("TScrollbar", background="#3a445a", troughcolor=BG, borderwidth=0, arrowcolor=MUTED)
 
     for key, value in (("*Text.background", CARD), ("*Text.foreground", TEXT),
                        ("*Listbox.background", CARD), ("*Listbox.foreground", TEXT),
                        ("*Listbox.selectBackground", SOFT), ("*Listbox.selectForeground", TEXT),
-                       ("*Toplevel.background", BG), ("*TCombobox*Listbox.background", CARD)):
+                       ("*Toplevel.background", BG), ("*TCombobox*Listbox.background", CARD),
+                       ("*TCombobox*Listbox.foreground", TEXT), ("*TCombobox*Listbox.selectBackground", SOFT),
+                       ("*Text.insertBackground", TEXT), ("*Text.selectBackground", SOFT),
+                       ("*Text.highlightBackground", LINE)):
         root.option_add(key, value)
+    dark_title_bar(root)
