@@ -1037,6 +1037,96 @@ def _lastaccess_disabled():
     return v is not None and (v & 1) == 1
 
 
+def build_extra_tweaks():
+    """Tweaks complémentaires : interface, jeu, confidentialité, réseau, sécurité, services."""
+    CV = r"Software\Microsoft\Windows\CurrentVersion"
+    ADV = CV + r"\Explorer\Advanced"
+    POL = r"SOFTWARE\Policies\Microsoft"
+    MOUSE = r"Control Panel\Mouse"
+    MENU = r"Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}"
+    UI, PRIV, NET = "Fluidité et interface", "Vie privée et télémétrie", "Réseau et latence"
+    CONF, DEV, SVC = "Confort et sécurité", "Développeur", "Services Windows optionnels"
+    GAME = "Jeu et souris"
+    T = Tweak
+    return [
+        T("classic_menu", UI, "Menu contextuel classique (Windows 11)",
+          "Rétablit le clic droit complet de Windows 10.", "Un clic de moins pour accéder à toutes les options.",
+          "Vous perdez le menu compact de Windows 11.", "Interface",
+          regs=[(HKCU, MENU + r"\InprocServer32", "", "", None)],
+          cmd_off=["reg", "delete", "HKCU\\" + MENU, "/f"], explorer=True),
+        T("end_task", UI, "« Fin de tâche » dans la barre des tâches (Windows 11)",
+          "Ajoute l'option au clic droit d'une application.", "Fermer une application bloquée sans le Gestionnaire.",
+          "Le travail non enregistré est perdu si vous l'utilisez.", "Interface",
+          regs=[(HKCU, ADV + r"\TaskbarDeveloperSettings", "TaskbarEndTask", 1, 0)]),
+        T("thispc", UI, "Ouvrir l'Explorateur sur « Ce PC »",
+          "Remplace la page d'accueil et ses fichiers récents.", "Ouverture plus directe vers les disques.",
+          "Plus de fichiers récents à l'ouverture.", "Interface",
+          regs=[(HKCU, ADV, "LaunchTo", 1, 2)], explorer=True),
+        T("taskview_off", UI, "Masquer le bouton Vue des tâches",
+          "Retire le bouton de la barre des tâches.", "Barre des tâches allégée.",
+          "Utilisez Win+Tab à la place.", "Interface",
+          regs=[(HKCU, ADV, "ShowTaskViewButton", 0, 1)]),
+        T("wallpaper_q", UI, "Fond d'écran sans compression JPEG",
+          "Windows recompresse le fond d'écran par défaut.", "Image plus nette.",
+          "Fichier mis en cache un peu plus lourd. Réappliquez le fond ensuite.", "Visuel",
+          regs=[(HKCU, r"Control Panel\Desktop", "JPEGImportQuality", 100, None)]),
+        T("mouse_accel", GAME, "Désactiver l'accélération de la souris",
+          "Le curseur suit exactement le mouvement de la main.", "Visée plus régulière dans les jeux.",
+          "Sensation différente sur le bureau. Reconnexion nécessaire.", "Souris", rec="",
+          regs=[(HKCU, MOUSE, "MouseSpeed", "0", "1"), (HKCU, MOUSE, "MouseThreshold1", "0", "6"),
+                (HKCU, MOUSE, "MouseThreshold2", "0", "10")], reboot=True),
+        T("game_mode", GAME, "Forcer le Mode Jeu",
+          "Windows donne la priorité au jeu au premier plan.", "Moins d'interruptions pendant le jeu.",
+          "Rarement, certains jeux ou logiciels de capture se comportent moins bien.", "Jeu", rec="u",
+          regs=[(HKCU, r"Software\Microsoft\GameBar", "AutoGameModeEnabled", 1, None)]),
+        T("sticky_keys", GAME, "Désactiver le raccourci des touches rémanentes",
+          "5 appuis sur Maj ouvrent une fenêtre d'accessibilité.", "Plus d'interruption en plein jeu.",
+          "Le raccourci d'activation ne fonctionne plus. Reconnexion nécessaire.", "Clavier",
+          regs=[(HKCU, r"Control Panel\Accessibility\StickyKeys", "Flags", "506", "510")], reboot=True),
+        T("tailored", PRIV, "Désactiver les expériences personnalisées",
+          "Microsoft adapte conseils et pubs à vos données de diagnostic.", "Moins de profilage.",
+          "Conseils moins ciblés.", "Vie privée",
+          regs=[(HKCU, CV + r"\Privacy", "TailoredExperiencesWithDiagnosticDataEnabled", 0, 1)]),
+        T("edge_sidebar", PRIV, "Désactiver la barre latérale d'Edge",
+          "Panneau avec Copilot et services web.", "Edge plus léger.",
+          "Edge affiche « géré par votre organisation ».", "Edge", rec="",
+          regs=[(HKLM, POL + r"\Edge", "HubsSidebarEnabled", 0, None)]),
+        T("llmnr_off", NET, "Désactiver LLMNR",
+          "Ancienne résolution de noms sur le réseau local, exploitable par un attaquant.",
+          "Réseau public plus sûr.", "De vieux appareils peuvent ne plus être trouvés par leur nom.",
+          "Sécurité", risk="mod", rec="",
+          regs=[(HKLM, POL + r"\Windows NT\DNSClient", "EnableMulticast", 0, None)], reboot=True),
+        T("autorun_off", CONF, "Désactiver l'exécution automatique des clés USB",
+          "Empêche le lancement automatique depuis un support amovible.", "Protection contre les clés piégées.",
+          "Il faut ouvrir les supports à la main.", "Sécurité",
+          regs=[(HKLM, CV + r"\Policies\Explorer", "NoDriveTypeAutoRun", 255, None)], reboot=True),
+        T("verbose_status", CONF, "Messages détaillés au démarrage et à l'arrêt",
+          "Affiche l'étape en cours.", "Aide à repérer ce qui ralentit.", "Écrans un peu plus bavards.",
+          "Diagnostic", rec="d",
+          regs=[(HKLM, CV + r"\Policies\System", "VerboseStatus", 1, None)]),
+        T("bsod_details", CONF, "Détails techniques sur les écrans bleus",
+          "Affiche les paramètres du plantage.", "Diagnostic plus facile.", "Écran bleu plus technique.",
+          "Diagnostic", rec="d",
+          regs=[(HKLM, r"SYSTEM\CurrentControlSet\Control\CrashControl", "DisplayParameters", 1, 0)]),
+        T("dev_mode", DEV, "Activer le mode développeur",
+          "Autorise les liens symboliques sans admin et l'installation d'apps hors Store.",
+          "Outils de développement plus simples.", "Sécurité un peu réduite.", "Dev", risk="mod", rec="", only="d",
+          regs=[(HKLM, "SOFTWARE\\" + r"Microsoft\Windows\CurrentVersion\AppModelUnlock",
+                 "AllowDevelopmentWithoutDevLicense", 1, 0)]),
+        T("svc_insider", SVC, "Désactiver le service Windows Insider",
+          "Sert uniquement aux versions de test de Windows.", "Un service en moins.",
+          "Impossible de rejoindre le programme Insider.", "Services", rec="ud", svcs=[("wisvc", "demand")]),
+        T("svc_phone", SVC, "Désactiver le service téléphonique (PhoneSvc)",
+          "Gère la téléphonie sur l'appareil.", "Un service en moins.",
+          "Mobile connecté peut perdre les appels.", "Services", risk="mod", rec="",
+          svcs=[("PhoneSvc", "demand")]),
+        T("svc_pay", SVC, "Désactiver les services de paiement et NFC",
+          "Portefeuille Windows et paiements sans contact.", "Deux services en moins.",
+          "Paiement NFC indisponible.", "Services", rec="",
+          svcs=[("SEMgrSvc", "demand"), ("WalletService", "demand")]),
+    ]
+
+
 def build_tweaks():
     ADV = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
     CDM = r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager"
@@ -1492,7 +1582,7 @@ def build_tweaks():
               "Un service en moins, et une porte souvent visée par des attaques fermée.",
               "Vous ne pouvez plus imprimer (ni « Imprimer en PDF ») tant que ce n'est pas restauré.",
               "Services", risk="adv", rec="", svcs=[("Spooler", "auto")]),
-    ]
+    ] + build_extra_tweaks()
 
 
 # ---- outils ---------------------------------------------------------------------
