@@ -769,15 +769,17 @@ RISK = {"safe": "Sûr", "mod": "Modéré", "adv": "Avancé"}
 class Tweak:
     def __init__(self, tid, cat, name, what, win, lose, tag, risk="safe", rec="ud",
                  regs=(), svcs=(), cmd_on=None, cmd_off=None, detect=None,
-                 reboot=False, explorer=False, only=""):
+                 reboot=False, explorer=False, only="", fn_on=None, fn_off=None):
         self.id, self.cat, self.name = tid, cat, name
         self.what, self.win, self.lose, self.tag, self.risk, self.rec = what, win, lose, tag, risk, rec
         self.regs, self.svcs = list(regs), list(svcs)
         self.cmd_on, self.cmd_off, self.detect_fn = cmd_on, cmd_off, detect
         self.reboot, self.explorer, self.only = reboot, explorer, only
+        self.fn_on, self.fn_off = fn_on, fn_off
 
     def needs_admin(self):
-        return any(r[0] == HKLM for r in self.regs) or bool(self.svcs) or bool(self.cmd_on)
+        return (any(r[0] == HKLM for r in self.regs) or bool(self.svcs)
+                or bool(self.cmd_on) or bool(self.fn_on))
 
     def is_rec(self, profile):
         return ("u" if profile == "user" else "d") in self.rec
@@ -809,6 +811,8 @@ class Tweak:
                 svc_stop(s)
         if self.cmd_on:
             run_checked(self.cmd_on)
+        if self.fn_on:
+            self.fn_on()
 
     def revert(self):
         for r, p, n, _on, off in self.regs:
@@ -824,12 +828,108 @@ class Tweak:
                     svc_start(s)
         if self.cmd_off:
             run_checked(self.cmd_off)
+        if self.fn_off:
+            self.fn_off()
+
+
+# ---- Helpers détection / alimentation / réseau ------------------------------
+_PWR_SCHEMES = r"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes"
+_HIGH_PERF_GUID = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
+_ULT_PERF_GUID = "e9a42b02-d5df-448d-aa00-03f14749eb61"
+_BALANCED_GUID = "381b4222-f694-41f0-9685-ff5bb260df2e"
+
+
+def _active_scheme():
+    v = reg_get(HKLM, _PWR_SCHEMES, "ActivePowerScheme")
+    return (v or "").strip().lower()
+
+
+def _power_ac_val(sub_guid, set_guid):
+    sch = _active_scheme()
+    if not sch:
+        return None
+    return reg_get(HKLM, rf"{_PWR_SCHEMES}\{sch}\{sub_guid}\{set_guid}", "ACSettingIndex")
+
+
+def _high_perf_active():
+    sch = _active_scheme()
+    if not sch:
+        return None
+    if sch in (_HIGH_PERF_GUID, _ULT_PERF_GUID):
+        return True
+    name = (reg_get(HKLM, rf"{_PWR_SCHEMES}\{sch}", "FriendlyName") or "").lower()
+    return ("performances" in name and ("élev" in name or "optim" in name)) or "high performance" in name
+
+
+def _set_high_perf(enable: bool):
+    if not enable:
+        run_checked(["powercfg", "/setactive", _BALANCED_GUID])
+        return
+    r = subprocess.run(["powercfg", "/setactive", _HIGH_PERF_GUID],
+                       capture_output=True, text=True, encoding="oem", errors="replace", creationflags=_NOWIN)
+    if r.returncode == 0:
+        return
+    # Sur certains portables Modern Standby, le mode est masqué : on le duplique puis on l'active
+    r2 = subprocess.run(["powercfg", "-duplicatescheme", _HIGH_PERF_GUID],
+                        capture_output=True, text=True, encoding="oem", errors="replace", creationflags=_NOWIN)
+    m = re.search(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})", r2.stdout or "")
+    if not m:
+        raise RuntimeError("Impossible d'activer le mode Performances élevées.")
+    run_checked(["powercfg", "/setactive", m.group(1)])
+
+
+_TCP_IFACES = r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces"
+
+
+def _tcp_iface_keys():
+    out = []
+    if winreg is None:
+        return out
+    try:
+        with winreg.OpenKey(HKLM, _TCP_IFACES, 0, winreg.KEY_READ | _WOW64) as k:
+            i = 0
+            while True:
+                try:
+                    sub = winreg.EnumKey(k, i)
+                except OSError:
+                    break
+                i += 1
+                p = _TCP_IFACES + "\\" + sub
+                if reg_get(HKLM, p, "DhcpIPAddress") or reg_get(HKLM, p, "IPAddress"):
+                    out.append(p)
+    except OSError:
+        pass
+    return out
+
+
+def _tcp_low_latency_state():
+    keys = _tcp_iface_keys()
+    if not keys:
+        return None
+    return all(reg_get(HKLM, p, "TcpAckFrequency") == 1 and reg_get(HKLM, p, "TCPNoDelay") == 1 for p in keys)
+
+
+def _set_tcp_low_latency(enable: bool):
+    for p in _tcp_iface_keys():
+        if enable:
+            reg_set(HKLM, p, "TcpAckFrequency", 1)
+            reg_set(HKLM, p, "TCPNoDelay", 1)
+        else:
+            reg_del(HKLM, p, "TcpAckFrequency")
+            reg_del(HKLM, p, "TCPNoDelay")
 
 
 def build_cpu_tweaks():
-    """Réglages persistants dédiés au processeur et à la réduction du nombre de processus."""
+    """Réglages persistants dédiés au processeur, à l'alimentation et à la réduction des processus."""
     ram_kb = max(0x04000000, int(psutil.virtual_memory().total // 1024) * 2)
     CPU_PROC = "Processeur et réduction des processus (persistants)"
+    SUB_PROC = "54533251-82be-4824-96c1-47b60b740d00"
+    SET_PARK = "0cc5b647-c1df-4637-891a-dec35c318583"
+    SUB_USB = "2a737441-1930-4402-8d77-b2bebba308a3"
+    SET_USB = "48e6b7a6-50f5-4782-a5d4-53bb8f07e226"
+    SUB_PCIE = "501a4d13-42af-4429-9fd1-a8218c268e20"
+    SET_ASPM = "ee12f906-d277-404b-b6da-e5fa1a576df5"
+
     return [
         Tweak("svchost_merge", CPU_PROC, "Regrouper les services Windows (réduit le nombre de processus)",
               "Depuis Windows 10, Windows isole chaque service dans son propre processus svchost.exe dès que le PC "
@@ -838,8 +938,9 @@ def build_cpu_tweaks():
               "plus de RAM libre (persiste après redémarrage même app fermée).",
               "Si un service plante, il peut redémarrer les autres services du même groupe. Redémarrage nécessaire.",
               "Processus", risk="safe", rec="ud", reboot=True,
-              regs=[(HKLM, r"SYSTEM\CurrentControlSet\Control", "SvcHostSplitThresholdInKB", ram_kb, 380000)],
-              detect=lambda: (reg_get(HKLM, r"SYSTEM\CurrentControlSet\Control", "SvcHostSplitThresholdInKB") or 0) > 380000),
+              regs=[(HKLM, r"SYSTEM\CurrentControlSet\Control", "SvcHostSplitThresholdInKB", ram_kb, 0x380000)],
+              detect=lambda: (reg_get(HKLM, r"SYSTEM\CurrentControlSet\Control", "SvcHostSplitThresholdInKB") or 0)
+                              >= psutil.virtual_memory().total // 1024),
         Tweak("fg_priority", CPU_PROC, "Donner la priorité CPU aux applications au premier plan",
               "Règle l'ordonnanceur processeur de Windows (Win32PrioritySeparation) pour accorder des cycles CPU plus "
               "réactifs à la fenêtre que vous utilisez activement.",
@@ -847,6 +948,41 @@ def build_cpu_tweaks():
               "Les tâches lourdes minimisées avancent légèrement moins vite.",
               "CPU", risk="safe", rec="ud",
               regs=[(HKLM, r"SYSTEM\CurrentControlSet\Control\PriorityControl", "Win32PrioritySeparation", 0x26, 2)]),
+        Tweak("core_parking_off", CPU_PROC, "Empêcher la mise en veille des cœurs CPU (Core Parking)",
+              "Windows endort régulièrement une partie des cœurs physiques du processeur sur secteur pour économiser "
+              "quelques watts, ce qui crée un léger délai au réveil lors des pics de charge.",
+              "Tous les cœurs restent disponibles instantanément (100 % actifs sur secteur), réduisant les latences.",
+              "Consommation électrique légèrement supérieure sur secteur (aucun impact sur batterie).",
+              "CPU", risk="safe", rec="d",
+              cmd_on=["cmd", "/c", "powercfg -setacvalueindex scheme_current sub_processor CPMINCORES 100 && powercfg -setactive scheme_current"],
+              cmd_off=["cmd", "/c", "powercfg -setacvalueindex scheme_current sub_processor CPMINCORES 5 && powercfg -setactive scheme_current"],
+              detect=lambda: _power_ac_val(SUB_PROC, SET_PARK) == 100),
+        Tweak("power_high_perf", CPU_PROC, "Activer le mode d'alimentation « Performances élevées »",
+              "Le mode « Usage normal » baisse fortement la fréquence du processeur au repos et ralentit sa montée "
+              "en charge lors d'actions brèves.",
+              "Fréquences processeur plus stables, ouverture plus rapide des applications et meilleurs FPS.",
+              "Ventilation un peu plus présente et autonomie réduite sur ordinateur portable.",
+              "Alimentation", risk="mod", rec="d",
+              fn_on=lambda: _set_high_perf(True),
+              fn_off=lambda: _set_high_perf(False),
+              detect=_high_perf_active),
+        Tweak("mmcss_gaming", CPU_PROC, "Optimiser l'ordonnanceur multimédia et jeux (MMCSS)",
+              "Par défaut, Windows réserve 20 % du temps processeur aux tâches de fond et bride le trafic réseau "
+              "pendant la lecture audio/vidéo.",
+              "Réduit la réserve d'arrière-plan à 10 % et lève le bridage réseau pour plus de fluidité.",
+              "Rien de visible au quotidien.",
+              "CPU / Réseau", risk="safe", rec="ud",
+              regs=[(HKLM, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
+                     "SystemResponsiveness", 10, 20),
+                    (HKLM, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
+                     "NetworkThrottlingIndex", 0xFFFFFFFF, 10)]),
+        Tweak("gpu_hw_sched", CPU_PROC, "Activer la planification GPU à accélération matérielle (HAGS)",
+              "Confie directement au processeur dédié de la carte graphique la gestion de sa mémoire vidéo au lieu "
+              "de faire passer chaque trame par le CPU.",
+              "Soulage le processeur et réduit la latence d'affichage dans les jeux et applications graphiques.",
+              "Nécessite un redémarrage (Windows 10 2004+ / Windows 11 avec GPU récent).",
+              "CPU / GPU", risk="safe", rec="ud", reboot=True,
+              regs=[(HKLM, r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", 2, 1)]),
         Tweak("maint_off", CPU_PROC, "Désactiver la maintenance automatique de Windows",
               "Windows lance chaque jour en arrière-plan des tâches de diagnostic, d'optimisation et de vérification "
               "qui réveillent plusieurs processus et sollicitent le processeur.",
@@ -855,6 +991,30 @@ def build_cpu_tweaks():
               "CPU / Processus", risk="safe", rec="ud",
               regs=[(HKLM, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance",
                      "MaintenanceDisabled", 1, None)]),
+        Tweak("wer_fault_ui", CPU_PROC, "Bloquer le lancement de WerFault.exe lors des plantages",
+              "Quand un programme cesse de répondre, Windows lance l'outil WerFault.exe qui analyse la mémoire et "
+              "bloque souvent la fermeture rapide du logiciel.",
+              "Un processus en moins et fermeture immédiate des programmes plantés.",
+              "Plus de fenêtre « Windows recherche une solution au problème ».",
+              "Processus", risk="safe", rec="ud",
+              regs=[(HKCU, r"Software\Microsoft\Windows\Windows Error Reporting", "DontShowUI", 1, None)]),
+        Tweak("usb_suspend_off", CPU_PROC, "Désactiver la suspension sélective des ports USB (secteur)",
+              "Windows coupe périodiquement l'alimentation des contrôleurs USB inactifs pour économiser l'énergie.",
+              "Supprime les micro-latences de souris, clavier, casque USB ou carte son externe.",
+              "Consommation négligeable supplémentaire sur les ports USB.",
+              "Alimentation", risk="safe", rec="d",
+              cmd_on=["cmd", "/c", f"powercfg -setacvalueindex scheme_current {SUB_USB} {SET_USB} 0 && powercfg -setactive scheme_current"],
+              cmd_off=["cmd", "/c", f"powercfg -setacvalueindex scheme_current {SUB_USB} {SET_USB} 1 && powercfg -setactive scheme_current"],
+              detect=lambda: _power_ac_val(SUB_USB, SET_USB) == 0),
+        Tweak("pcie_aspm_off", CPU_PROC, "Désactiver l'économie d'énergie PCI Express (ASPM) sur secteur",
+              "L'état ASPM met en veille partielle les lignes PCIe (carte graphique, SSD NVMe, carte Wi-Fi) entre "
+              "deux accès.",
+              "Temps de réponse plus courts pour le GPU, le SSD NVMe et le réseau.",
+              "Légère hausse de consommation au repos sur secteur.",
+              "Alimentation", risk="safe", rec="d",
+              cmd_on=["cmd", "/c", "powercfg -setacvalueindex scheme_current SUB_PCIEXPRESS ASPM 0 && powercfg -setactive scheme_current"],
+              cmd_off=["cmd", "/c", "powercfg -setacvalueindex scheme_current SUB_PCIEXPRESS ASPM 2 && powercfg -setactive scheme_current"],
+              detect=lambda: _power_ac_val(SUB_PCIE, SET_ASPM) == 0),
         Tweak("dps_off", CPU_PROC, "Désactiver le service de stratégie de diagnostic (DPS)",
               "Le service DPS surveille en permanence les composants système pour tenter de détecter des pannes, "
               "consommant régulièrement du temps processeur.",
@@ -886,9 +1046,18 @@ def build_tweaks():
                   "SubscribedContent-310093Enabled", "SubscribedContent-353694Enabled",
                   "SubscribedContent-353696Enabled", "SilentInstalledAppsEnabled",
                   "SoftLandingEnabled", "RotatingLockScreenOverlayEnabled", "ContentDeliveryAllowed"]
-    MEM, PRIV, STAB = "Libérer de la mémoire (RAM)", "Vie privée et télémétrie", "Stabilité et disque"
-    UI, CONF, DEV, ADVC = ("Fluidité et interface", "Confort et sécurité", "Développeur",
-                           "Avancé (utilisateurs avertis)")
+    MEM = "Libérer de la mémoire (RAM)"
+    NET = "Réseau et latence"
+    PRIV = "Vie privée et télémétrie"
+    STAB = "Stabilité et disque"
+    UI = "Fluidité et interface"
+    CONF = "Confort et sécurité"
+    DEV = "Développeur"
+    SVC = "Services Windows optionnels"
+
+    SUB_DISK = "0012ee47-9041-4b5d-9b77-535fba8b1442"
+    SET_DISK = "6738e2c4-e8a5-4a42-b16a-e040e769756e"
+
     return [
         # ------------------------------------------------------------ RAM
         Tweak("sysmain", MEM, "Désactiver SysMain (Superfetch)",
@@ -917,6 +1086,13 @@ def build_tweaks():
               "Plus de météo ni d'actualités en un clic dans la barre des tâches.",
               "RAM", explorer=True,
               regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests", 0, None)]),
+        Tweak("copilot_off", MEM, "Désactiver Microsoft Copilot et son préchargement",
+              "Windows intègre Copilot à la barre des tâches et précharge des composants web en mémoire.",
+              "Moins de RAM utilisée en arrière-plan et suppression de l'icône Copilot.",
+              "L'assistant Copilot intégré à Windows n'est plus accessible.",
+              "RAM", explorer=True,
+              regs=[(HKCU, r"Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1, None),
+                    (HKLM, r"SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1, None)]),
         Tweak("gamedvr", MEM, "Désactiver l'enregistrement de jeu Xbox (Game DVR)",
               "Windows peut enregistrer vos parties en arrière-plan pour pouvoir sauvegarder « les 30 dernières "
               "secondes » à la demande.",
@@ -947,6 +1123,72 @@ def build_tweaks():
               "RAM",
               regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\Edge", "StartupBoostEnabled", 0, None),
                     (HKLM, r"SOFTWARE\Policies\Microsoft\Edge", "BackgroundModeEnabled", 0, None)]),
+        Tweak("chrome_bg", MEM, "Empêcher Google Chrome de rester actif après fermeture",
+              "Par défaut, Chrome continue d'exécuter des extensions et processus en arrière-plan même lorsque "
+              "toutes ses fenêtres sont fermées.",
+              "Libère toute la RAM occupée par Chrome dès que vous fermez le navigateur.",
+              "Les notifications web Chrome n'arrivent plus quand le navigateur est fermé.",
+              "RAM",
+              regs=[(HKLM, r"SOFTWARE\Policies\Google\Chrome", "BackgroundModeEnabled", 0, None),
+                    (HKLM, r"SOFTWARE\Policies\Google\Chrome", "StartupBoostEnabled", 0, None)]),
+        Tweak("office_telemetry", MEM, "Désactiver la télémétrie en arrière-plan de Microsoft Office",
+              "Les applications Office (Word, Excel, Outlook) collectent et envoient régulièrement des journaux "
+              "d'utilisation en arrière-plan.",
+              "Moins d'activité disque, réseau et mémoire liée à Office.",
+              "Rien de visible dans Word ou Excel.",
+              "RAM",
+              regs=[(HKCU, r"Software\Policies\Microsoft\office\16.0\osm", "Enablelogging", 0, None),
+                    (HKCU, r"Software\Policies\Microsoft\office\16.0\osm", "EnableUpload", 0, None)]),
+        Tweak("prefetch_boot", MEM, "Limiter Prefetch au démarrage uniquement",
+              "Windows met en cache sur le disque et en mémoire les traces de lancement de tous les programmes, "
+              "ce qui est superflu avec un SSD rapide.",
+              "Allège la gestion mémoire du système sur SSD.",
+              "Rien de perceptible sur SSD.",
+              "RAM", rec="d",
+              regs=[(HKLM, r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",
+                     "EnablePrefetcher", 2, 3)]),
+        Tweak("clear_pagefile_off", MEM, "Ne pas vider le fichier d'échange à l'arrêt du PC",
+              "Si une stratégie de sécurité force l'effacement du fichier pagefile.sys à chaque arrêt, Windows met "
+              "plusieurs minutes à s'éteindre.",
+              "Garantit un arrêt rapide du PC.",
+              "Rien pour un usage domestique ou développement courant.",
+              "Disque",
+              regs=[(HKLM, r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
+                     "ClearPageFileAtShutdown", 0, None)]),
+        Tweak("storagesense_off", MEM, "Désactiver l'Assistant Stockage automatique",
+              "Windows analyse périodiquement vos disques en arrière-plan pour nettoyer automatiquement certains "
+              "fichiers temporaires.",
+              "Évite les scans disque imprévus (vous gardez le contrôle via l'onglet Nettoyage).",
+              "Le nettoyage automatique de la corbeille/temporaires par Windows ne se fait plus tout seul.",
+              "Disque", rec="",
+              regs=[(HKCU, r"Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy",
+                     "01", 0, 1)]),
+
+        # ------------------------------------------------------------ Réseau
+        Tweak("tcp_nodelay", NET, "Réduire la latence réseau (désactiver l'algorithme de Nagle)",
+              "Par défaut, Windows regroupe plusieurs petits paquets TCP avant de les envoyer (TcpAckFrequency / "
+              "TCPNoDelay), ajoutant jusqu'à 200 ms de délai.",
+              "Réduit le ping et améliore la réactivité dans les jeux en ligne, le SSH et les appels vidéo.",
+              "Très légère augmentation du trafic d'acquittement réseau.",
+              "Réseau", rec="d",
+              fn_on=lambda: _set_tcp_low_latency(True),
+              fn_off=lambda: _set_tcp_low_latency(False),
+              detect=_tcp_low_latency_state),
+        Tweak("wpad_off", NET, "Désactiver la détection automatique de proxy (WPAD)",
+              "À chaque connexion réseau, Windows cherche un serveur proxy automatique sur votre réseau local, "
+              "ralentissant le premier chargement des sites.",
+              "Connexions web plus rapides et sollicitation réduite du service WinHttpAutoProxySvc.",
+              "À garder activé uniquement si votre entreprise utilise un proxy automatique WPAD.",
+              "Réseau",
+              regs=[(HKCU, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings", "AutoDetect", 0, 1)]),
+        Tweak("teredo_off", NET, "Désactiver les tunnels IPv6 anciens (Teredo / ISATAP)",
+              "Windows maintient des interfaces virtuelles pour encapsuler de l'IPv6 dans de l'IPv4, inutiles sur "
+              "les connexions modernes (et conserve l'IPv6 natif).",
+              "Simplifie la pile réseau et évite des requêtes de résolution inutiles.",
+              "Certains anciens jeux Xbox/Microsoft utilisant Teredo pour le multijoueur peer-to-peer peuvent "
+              "nécessiter sa réactivation.",
+              "Réseau", rec="d", reboot=True,
+              regs=[(HKLM, r"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters", "DisabledComponents", 0x01, 0)]),
 
         # ------------------------------------------------------------ vie privée
         Tweak("telemetry", PRIV, "Limiter la télémétrie (envoi de données à Microsoft)",
@@ -956,6 +1198,14 @@ def build_tweaks():
               "Rien de visible.",
               "Vie privée", svcs=[("DiagTrack", "auto"), ("dmwappushservice", "demand")],
               regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\Windows\DataCollection", "AllowTelemetry", 0, None)]),
+        Tweak("copilot_recall_off", PRIV, "Désactiver Windows Recall (captures d'écran IA)",
+              "La fonctionnalité Recall enregistre régulièrement des captures de votre écran pour permettre une "
+              "recherche par IA, sollicitant CPU, NPU, RAM et disque.",
+              "Protège la confidentialité de votre écran et économise beaucoup de ressources.",
+              "La recherche dans l'historique visuel Recall est désactivée.",
+              "Vie privée / RAM",
+              regs=[(HKCU, r"Software\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1, None),
+                    (HKLM, r"SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1, None)]),
         Tweak("ads", PRIV, "Supprimer publicités et suggestions Windows",
               "Windows affiche des « suggestions » : applications sponsorisées dans le menu Démarrer, astuces, "
               "offres, et réinstalle parfois des applis tout seul.",
@@ -989,6 +1239,14 @@ def build_tweaks():
               regs=[(HKLM, POL_SYS, "EnableActivityFeed", 0, None),
                     (HKLM, POL_SYS, "PublishUserActivities", 0, None),
                     (HKLM, POL_SYS, "UploadUserActivities", 0, None)]),
+        Tweak("clipboard_sync_off", PRIV, "Désactiver l'historique et la synchronisation cloud du presse-papiers",
+              "Le service cbdhsvc garde en mémoire tout ce que vous copiez (texte, images) et peut l'envoyer sur "
+              "les serveurs Microsoft.",
+              "Allège le service utilisateur du presse-papiers et évite l'envoi de vos copier-coller.",
+              "Le raccourci Win+V n'affiche plus l'historique des éléments copiés.",
+              "Vie privée / RAM", rec="",
+              regs=[(HKLM, POL_SYS, "AllowCrossDeviceClipboard", 0, None),
+                    (HKLM, POL_SYS, "AllowClipboardHistory", 0, None)]),
         Tweak("tracking", PRIV, "Ne plus suivre les applications les plus utilisées",
               "Windows compte quelles applications vous lancez pour remplir la liste « les plus utilisées ».",
               "Moins de pistage local.",
@@ -1027,6 +1285,12 @@ def build_tweaks():
               "Plus de vie privée, et un service en moins.",
               "Météo, cartes et « Localiser mon appareil » ne trouvent plus votre position.",
               "Vie privée", risk="mod", rec="", svcs=[("lfsvc", "demand")]),
+        Tweak("find_my_device_off", PRIV, "Désactiver « Localiser mon appareil »",
+              "Windows envoie périodiquement la position du PC à votre compte Microsoft.",
+              "Moins d'activité réseau en arrière-plan.",
+              "Impossible de localiser ou verrouiller le PC à distance depuis votre compte Microsoft.",
+              "Vie privée", risk="mod", rec="",
+              regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\FindMyDevice", "AllowFindMyDevice", 0, None)]),
 
         # ------------------------------------------------------------ stabilité / disque
         Tweak("faststart", STAB, "Désactiver le démarrage rapide",
@@ -1044,6 +1308,21 @@ def build_tweaks():
               "Stabilité",
               regs=[(HKLM, r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU",
                      "NoAutoRebootWithLoggedOnUsers", 1, None)]),
+        Tweak("maint_wake_off", STAB, "Empêcher la maintenance Windows de réveiller le PC",
+              "Windows peut sortir votre ordinateur de veille la nuit pour exécuter ses tâches planifiées.",
+              "Plus de réveils intempestifs du PC en veille.",
+              "La maintenance s'exécutera uniquement lorsque le PC est déjà allumé.",
+              "Stabilité",
+              regs=[(HKLM, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance", "WakeUp", 0, None)]),
+        Tweak("disk_sleep_off", STAB, "Empêcher la mise en veille des disques durs",
+              "Windows arrête la rotation des disques secondaires après 20 minutes d'inactivité, provoquant un gel "
+              "de 2 à 5 secondes lors de leur réveil.",
+              "Accès immédiat à tous vos disques sans micro-blocages de l'Explorateur.",
+              "Consommation légèrement supérieure si vous avez un disque dur mécanique secondaire.",
+              "Disque", rec="d",
+              cmd_on=["cmd", "/c", "powercfg -change -disk-timeout-ac 0 && powercfg -change -disk-timeout-dc 0"],
+              cmd_off=["cmd", "/c", "powercfg -change -disk-timeout-ac 20 && powercfg -change -disk-timeout-dc 10"],
+              detect=lambda: _power_ac_val(SUB_DISK, SET_DISK) == 0),
         Tweak("hibernate", STAB, "Désactiver l'hibernation",
               "L'hibernation éteint le PC en copiant tout ce qui est ouvert (applications, documents) dans un gros "
               "fichier sur le disque, hiberfil.sys. Au rallumage, vous retrouvez tout comme avant. Ce fichier prend "
@@ -1076,6 +1355,16 @@ def build_tweaks():
               "Rien de visible (l'Explorateur n'affiche plus la date de dernier accès).",
               "Disque", cmd_on=["fsutil", "behavior", "set", "disablelastaccess", "1"],
               cmd_off=["fsutil", "behavior", "set", "disablelastaccess", "2"], detect=_lastaccess_disabled),
+        Tweak("ntfs_8dot3_off", STAB, "Désactiver les noms de fichiers courts MS-DOS (8.3)",
+              "Pour compatibilité avec les programmes des années 1990, NTFS génère un second nom court pour chaque "
+              "fichier créé.",
+              "Accélère nettement les opérations sur de grands dossiers (node_modules, dépôts Git, compilations).",
+              "Seuls d'éventuels logiciels MS-DOS 16 bits très anciens pourraient être affectés.",
+              "Disque", rec="d",
+              cmd_on=["fsutil", "behavior", "set", "disable8dot3", "1"],
+              cmd_off=["fsutil", "behavior", "set", "disable8dot3", "0"],
+              detect=lambda: reg_get(HKLM, r"SYSTEM\CurrentControlSet\Control\FileSystem",
+                                     "NtfsDisable8dot3NameCreation") == 1),
 
         # ------------------------------------------------------------ interface
         Tweak("transparency", UI, "Désactiver la transparence",
@@ -1093,6 +1382,18 @@ def build_tweaks():
               "Fluidité", rec="u", reboot=True,
               regs=[(HKCU, r"Control Panel\Desktop\WindowMetrics", "MinAnimate", "0", "1"),
                     (HKCU, ADV, "TaskbarAnimations", 0, 1)]),
+        Tweak("menu_delay_zero", UI, "Accélérer l'ouverture des sous-menus (20 ms)",
+              "Windows attend volontairement 400 millisecondes avant d'afficher un sous-menu au survol de la souris.",
+              "Navigation beaucoup plus vive dans les menus contextuels et l'Explorateur.",
+              "Rien.",
+              "Fluidité",
+              regs=[(HKCU, r"Control Panel\Desktop", "MenuShowDelay", "20", "400")]),
+        Tweak("lockscreen_blur_off", UI, "Désactiver l'effet de flou sur l'écran de connexion",
+              "L'effet acrylique floute l'image de fond à l'ouverture de session.",
+              "Affichage plus rapide du champ de mot de passe.",
+              "L'arrière-plan de connexion reste net au lieu d'être flouté.",
+              "Fluidité",
+              regs=[(HKLM, POL_SYS, "DisableAcrylicBackgroundOnLogon", 1, None)]),
         Tweak("searchhl", UI, "Retirer les illustrations de la barre de recherche",
               "La barre de recherche affiche des images et des événements du jour (« faits marquants ») "
               "téléchargés depuis Internet.",
@@ -1107,6 +1408,13 @@ def build_tweaks():
               "Plus d'aperçu en grand au survol.",
               "Fluidité", rec="u",
               regs=[(HKCU, r"Software\Microsoft\Windows\DWM", "EnableAeroPeek", 0, 1)]),
+        Tweak("snap_assist_off", UI, "Désactiver les suggestions d'ancrage de fenêtres (Snap Assist)",
+              "Quand vous collez une fenêtre sur un côté de l'écran, Windows affiche toutes les autres fenêtres "
+              "en miniature pour vous proposer de remplir l'autre moitié.",
+              "Moins de calculs graphiques lors du déplacement des fenêtres.",
+              "Vous placez manuellement la seconde fenêtre.",
+              "Fluidité", rec="",
+              regs=[(HKCU, ADV, "SnapAssist", 0, 1)]),
         Tweak("startdelay", UI, "Supprimer le délai de lancement des applications au démarrage",
               "Windows attend plusieurs secondes avant de lancer vos programmes de démarrage, pour ne pas ralentir "
               "l'ouverture de session.",
@@ -1136,12 +1444,54 @@ def build_tweaks():
               "Confort", rec="d", reboot=True, only="d",
               regs=[(HKLM, r"SYSTEM\CurrentControlSet\Control\FileSystem", "LongPathsEnabled", 1, 0)]),
 
-        # ------------------------------------------------------------ avancé
-        Tweak("spooler", ADVC, "Désactiver l'impression",
+        # ------------------------------------------------------------ services optionnels
+        Tweak("svc_fax", SVC, "Désactiver le service de télécopie (Fax)",
+              "Service permettant d'envoyer et recevoir des fax via un modem.",
+              "Un service inutile en moins.",
+              "Plus d'envoi de fax matériel.",
+              "Services", risk="safe", rec="ud", svcs=[("Fax", "demand")]),
+        Tweak("svc_tapi", SVC, "Désactiver le service de téléphonie (TapiSrv)",
+              "Gère les anciens modems téléphoniques et lignes commutées.",
+              "Un service hérité en moins.",
+              "Inutile sauf logiciel de téléphonie analogique spécifique.",
+              "Services", risk="safe", rec="ud", svcs=[("TapiSrv", "demand")]),
+        Tweak("svc_remote_reg", SVC, "Désactiver le Registre à distance (RemoteRegistry)",
+              "Permet à un administrateur réseau de modifier le registre de ce PC à distance.",
+              "Renforce la sécurité et supprime un service.",
+              "Rien sur un PC personnel.",
+              "Sécurité", risk="safe", rec="ud", svcs=[("RemoteRegistry", "demand")]),
+        Tweak("svc_wpc", SVC, "Désactiver le Contrôle parental Windows (WpcMonSvc)",
+              "Surveille les limites de temps d'écran et restrictions familiales.",
+              "Un service de surveillance en moins.",
+              "Le contrôle parental Microsoft Family ne s'applique plus sur ce PC.",
+              "Services", risk="safe", rec="ud", svcs=[("WpcMonSvc", "demand")]),
+        Tweak("svc_smartcard", SVC, "Désactiver les services de carte à puce",
+              "Gère les lecteurs physiques de cartes à puce (badges d'entreprise, cartes bancaires).",
+              "Deux services en moins.",
+              "À garder activé si vous utilisez un lecteur de carte à puce ou carte Vitale.",
+              "Services", risk="safe", rec="ud", svcs=[("SCardSvr", "demand"), ("ScDeviceEnum", "demand")]),
+        Tweak("svc_xbox", SVC, "Désactiver les 4 services Xbox (Live, sauvegardes, accessoires)",
+              "Services gérant la connexion au réseau Xbox Live, les sauvegardes cloud et manettes sans fil Xbox.",
+              "Quatre services en moins en arrière-plan.",
+              "Les jeux Microsoft Store / Game Pass ne pourront plus se connecter à votre compte Xbox.",
+              "Services", risk="safe", rec="",
+              svcs=[("XblAuthManager", "demand"), ("XblGameSave", "demand"),
+                    ("XboxGipSvc", "demand"), ("XboxNetApiSvc", "demand")]),
+        Tweak("svc_biometric", SVC, "Désactiver le service biométrique Windows (WbioSrvc)",
+              "Gère les lecteurs d'empreintes digitales et la reconnaissance faciale Windows Hello.",
+              "Un service et un processus en moins si votre PC n'a pas de capteur biométrique.",
+              "Connexion par empreinte ou visage désactivée (le code PIN et le mot de passe fonctionnent toujours).",
+              "Services", risk="mod", rec="", svcs=[("WbioSrvc", "demand")]),
+        Tweak("svc_pcasvc", SVC, "Désactiver l'Assistant Compatibilité des programmes (PcaSvc)",
+              "Surveille les anciens installeurs pour proposer un mode de compatibilité Windows XP/7.",
+              "Moins de surveillance d'exécution en arrière-plan.",
+              "Les anciens programmes ne basculent plus automatiquement en mode compatibilité.",
+              "Services", risk="mod", rec="", svcs=[("PcaSvc", "auto")]),
+        Tweak("spooler", SVC, "Désactiver le spouleur d'impression (Spooler)",
               "Le service qui gère les imprimantes tourne en permanence, même si vous n'avez pas d'imprimante.",
               "Un service en moins, et une porte souvent visée par des attaques fermée.",
               "Vous ne pouvez plus imprimer (ni « Imprimer en PDF ») tant que ce n'est pas restauré.",
-              "RAM", risk="adv", rec="", svcs=[("Spooler", "auto")]),
+              "Services", risk="adv", rec="", svcs=[("Spooler", "auto")]),
     ]
 
 
@@ -2100,6 +2450,56 @@ def run_disk_check(drive, on_text, fix=False):
         return verdict
     blocked_report()
     return "bad", "Accès refusé par Windows."
+# ---- minimum de processus ---------------------------------------------------
+MIN_TWEAK_IDS = ("svchost_merge", "bgapps", "widgets", "copilot_off", "gamedvr", "svcmisc", "wer", "edge",
+                 "chrome_bg", "sysmain", "wsearch", "telemetry", "dps_off", "maint_off", "svc_fax", "svc_tapi",
+                 "svc_remote_reg", "svc_wpc", "svc_smartcard", "svc_xbox", "svc_biometric", "svc_pcasvc",
+                 "spooler")
+MIN_NEVER_KILL = CRITICAL_EXES | {"rundll32.exe", "wscript.exe", "cscript.exe", "msiexec.exe"}
+
+
+def collect_min_items(svc_orig, profile="dev"):
+    """Tout ce qui peut être désactivé durablement pour réduire le nombre de processus."""
+    items = []
+    seen = set()
+    for t in build_cpu_tweaks() + build_tweaks():
+        if t.id not in MIN_TWEAK_IDS or t.id in seen or not t.visible(profile):
+            continue
+        seen.add(t.id)
+        st = t.state()
+        if st is None:
+            continue
+        # carte à puce exclue du conseil : lecteurs de carte Vitale, badges
+        advised = t.risk == "safe" and bool(t.rec) and t.id != "svc_smartcard"
+        items.append(dict(src="tweak", obj=t, name=t.name, type="Windows", off=st,
+                          advised=advised, info=t.lose))
+    for e in collect_startup(svc_orig, profile):
+        items.append(dict(src="startup", obj=e, name=e["name"], type=e["type"], off=not e["enabled"],
+                          advised=e["hint"] == "Optionnel", info=e["cmd"]))
+    for t in collect_bg_tasks():
+        items.append(dict(src="task", obj=t, name=t["name"], type="Tâche planifiée", off=not t["enabled"],
+                          advised=t["hint"] == "Optionnel", info=t["desc"]))
+    items.sort(key=lambda x: (x["off"], not x["advised"], x["type"], x["name"].lower()))
+    return items
+
+
+def set_min_item(item, disable, svc_orig):
+    """Écrit le changement dans Windows : il reste après redémarrage, sans l'application."""
+    o = item["obj"]
+    if item["src"] == "tweak":
+        (o.apply if disable else o.revert)()
+    elif item["src"] == "task":
+        set_bg_task(o["full"], not disable)
+    else:
+        set_entry(o, not disable, svc_orig)
+        exe = o.get("exe")
+        if disable and o["kind"] != "service" and exe and exe not in MIN_NEVER_KILL:
+            for p in psutil.process_iter(["pid", "name"]):
+                try:
+                    if (p.info["name"] or "").lower() == exe and p.info["pid"] != os.getpid():
+                        p.terminate()
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass
 # END LOGIC
 
 
@@ -2143,6 +2543,106 @@ def make_text(parent, height):
     t.tag_configure("warn", foreground="#c27a00")
     t.tag_configure("bad", foreground="#c0392b")
     return t
+
+
+class MinProcTab(ttk.Frame):
+    """Désactivation durable de tout ce qui crée des processus en arrière-plan."""
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.app = app
+        self.items = []
+        self.loaded = False
+        self.restore_done = False
+        bar = ttk.Frame(self, padding=(6, 8, 6, 4))
+        bar.pack(fill="x")
+        ttk.Button(bar, text="Désactiver la sélection", command=lambda: self.change(True)).pack(side="left")
+        ttk.Button(bar, text="Réactiver la sélection", command=lambda: self.change(False)).pack(side="left", padx=6)
+        ttk.Button(bar, text="Sélectionner les conseillés ★", command=self.select_advised).pack(side="left")
+        ttk.Button(bar, text="Rafraîchir", command=self.refresh).pack(side="left", padx=6)
+        self.summary = ttk.Label(self, padding=(6, 0, 6, 6), text="Analyse…")
+        self.summary.pack(fill="x")
+        wrap = ttk.Frame(self)
+        wrap.pack(fill="both", expand=True, padx=6)
+        self.tree = ttk.Treeview(wrap, columns=("name", "type", "state", "info"), show="headings",
+                                 selectmode="extended")
+        for c, t, w in (("name", "Élément (★ = conseillé)", 380), ("type", "Type", 110),
+                        ("state", "État", 90), ("info", "Ce que ça change / commande", 320)):
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=w, anchor="w")
+        sb = ttk.Scrollbar(wrap, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.tree.tag_configure("off", foreground="#1e8c50")
+        self.info = ttk.Label(self, padding=(6, 6), foreground="#666666", wraplength=860, justify="left",
+                              text="Les changements sont écrits dans Windows : ils restent après un redémarrage, "
+                                   "même app fermée. Une grosse mise à jour Windows peut en réactiver certains.")
+        self.info.pack(fill="x")
+        self.tree.bind("<<TreeviewSelect>>", self.on_select)
+
+    def refresh(self):
+        self.loaded = True
+        self.summary.config(text="Analyse en cours… (quelques secondes)")
+        svc, prof = dict(self.app.svc_orig), self.app.profile
+        self.app.bg(lambda: collect_min_items(svc, prof), self.fill,
+                    lambda: self.summary.config(text="Analyse impossible."))
+
+    def fill(self, items):
+        self.items = items
+        self.tree.delete(*self.tree.get_children())
+        for i, x in enumerate(items):
+            self.tree.insert("", "end", iid=str(i), tags=("off",) if x["off"] else (),
+                             values=(x["name"] + ("  ★" if x["advised"] else ""), x["type"],
+                                     "Désactivé" if x["off"] else "Actif", x["info"]))
+        n_off = sum(x["off"] for x in items)
+        self.summary.config(text=f"Processus actifs : {len(psutil.pids())}   |   {n_off} élément(s) désactivé(s) "
+                                 f"sur {len(items)}")
+
+    def on_select(self, _=None):
+        sel = self.tree.selection()
+        if len(sel) == 1:
+            x = self.items[int(sel[0])]
+            self.info.config(text=x["name"] + " : " + x["info"])
+
+    def select_advised(self):
+        self.tree.selection_set([str(i) for i, x in enumerate(self.items) if x["advised"] and not x["off"]])
+
+    def change(self, disable):
+        sel = [self.items[int(i)] for i in self.tree.selection()]
+        sel = [x for x in sel if x["off"] != disable]
+        if not sel or not self.app.ensure_admin("Désactiver ou réactiver des services, tâches et programmes"):
+            return
+        msg = f"{'Désactiver' if disable else 'Réactiver'} {len(sel)} élément(s) ?"
+        if disable:
+            msg += ("\n\nLes programmes concernés seront fermés : enregistrez votre travail.\n"
+                    + "\n".join(f"• {x['name']}" for x in sel[:15]) + ("\n…" if len(sel) > 15 else ""))
+        if not messagebox.askyesno("Confirmer", msg):
+            return
+        first = disable and not self.restore_done
+        self.summary.config(text="Application en cours…")
+
+        def job():
+            if first:
+                create_restore_point()
+            errs = []
+            for x in sel:
+                try:
+                    set_min_item(x, disable, self.app.svc_orig)
+                except Exception as ex:
+                    errs.append(f"• {x['name']} : {ex}")
+            return errs
+
+        def done(errs):
+            if first:
+                self.restore_done = True
+            self.app.save()
+            self.refresh()
+            text = f"{len(sel) - len(errs)} élément(s) modifié(s). Redémarrez le PC pour l'effet complet."
+            if errs:
+                text += "\n\nÉchecs :\n" + "\n".join(errs)
+            (messagebox.showwarning if errs else messagebox.showinfo)("Résultat", text)
+
+        self.app.bg(job, done)
 
 
 class CpuTab(ttk.Frame):
@@ -2271,6 +2771,10 @@ class CpuTab(ttk.Frame):
                                      "annulé à tout moment.", "")])
         self.task_tree.bind("<<TreeviewSelect>>", self.on_task_select)
 
+        # 4) Minimum de processus
+        self.min_tab = MinProcTab(sub, app)
+        sub.add(self.min_tab, text="  Minimum de processus  ")
+
         sub.bind("<<NotebookTabChanged>>", self.on_sub_tab)
         self.rebuild_cpu_tweaks()
         psutil.cpu_percent(None)  # amorce mesure CPU globale
@@ -2283,6 +2787,8 @@ class CpuTab(ttk.Frame):
     def on_sub_tab(self, _=None):
         if self.sub_nb.index("current") == 2 and not self.tasks_loaded:
             self.refresh_tasks()
+        elif self.sub_nb.index("current") == 3 and not self.min_tab.loaded:
+            self.min_tab.refresh()
 
     def update_live(self):
         """Appelé périodiquement par App.refresh() quand la fenêtre est visible."""
@@ -3688,6 +4194,8 @@ class App(tk.Tk):
         self.use_spare.set(self.profile == "dev")
         self.save()
         self.cpu_tab.rebuild_cpu_tweaks()
+        self.cpu_tab.min_tab.loaded = False
+        self.cpu_tab.on_sub_tab()
         self.tweaks_tab.rebuild()
         self.startup_tab.loaded = False
         self.on_tab()
