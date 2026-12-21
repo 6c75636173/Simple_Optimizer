@@ -120,12 +120,38 @@ def relaunch_as_admin():
 
 
 _mutex = None
+SYS_DRIVE = os.environ.get("SystemDrive", "C:")
 
 
 def already_running() -> bool:
     global _mutex
+    kernel32.CreateMutexW.restype = wt.HANDLE
     _mutex = kernel32.CreateMutexW(None, False, "Global\\RamOptimizerSingleton")
     return ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
+
+
+def release_mutex():
+    global _mutex
+    if _mutex:
+        kernel32.CloseHandle(_mutex)
+        _mutex = None
+
+
+def restart_as_admin() -> bool:
+    """Relance l'app avec élévation UAC (sans --tray, pour afficher la fenêtre). True si l'élévation est acceptée."""
+    exe, args = _launch_args([a for a in sys.argv[1:] if a != "--tray"])
+    release_mutex()  # sinon la nouvelle instance se croirait en double
+    if ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, subprocess.list2cmdline(args), None, 1) > 32:
+        return True
+    already_running()  # élévation refusée : on reprend le verrou
+    return False
+
+
+def run_elevated(exe, args) -> bool:
+    """Lance un outil externe avec les droits administrateur (invite UAC si nécessaire).
+    args : chaîne passée telle quelle (pas de guillemets superflus autour des commandes cmd) ou liste."""
+    params = args if isinstance(args, str) else subprocess.list2cmdline(args)
+    return ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, params, None, 1) > 32
 
 
 SETTINGS_PATH = os.path.join(os.environ.get("APPDATA", "."), "RamOptimizer", "settings.json")
@@ -522,6 +548,9 @@ class Tweak:
         self.regs, self.svcs = list(regs), list(svcs)
         self.cmd_on, self.cmd_off, self.detect_fn = cmd_on, cmd_off, detect
         self.reboot, self.explorer, self.only = reboot, explorer, only
+
+    def needs_admin(self):
+        return any(r[0] == HKLM for r in self.regs) or bool(self.svcs) or bool(self.cmd_on)
 
     def is_rec(self, profile):
         return ("u" if profile == "user" else "d") in self.rec
@@ -1275,6 +1304,9 @@ CLEAN_ITEMS = [
 ]
 
 
+ADMIN_CLEAN_IDS = {"temp_win", "wu", "do", "wer", "dumps"}  # dossiers système : écriture réservée à l'administrateur
+
+
 class _RBINFO(ctypes.Structure):
     _fields_ = [("cbSize", wt.DWORD), ("size", ctypes.c_longlong), ("items", ctypes.c_longlong)]
 
@@ -1700,6 +1732,9 @@ class StartupTab(ttk.Frame):
         sel = [self.entries[int(i)] for i in self.tree.selection()]
         if not sel:
             return
+        if any(e["kind"] == "service" or e.get("aroot") == HKLM for e in sel) \
+                and not self.app.ensure_admin("Modifier des services ou des démarrages « machine »"):
+            return
         if not enable:
             msg = (f"Désactiver {len(sel)} élément(s) ?\nC'est réversible. Les services concernés sont "
                    "arrêtés tout de suite.")
@@ -1857,6 +1892,8 @@ class TweaksTab(ttk.Frame):
         sel = [self.by_id[i] for i in self.tree.selection() if i in self.by_id]
         if not sel:
             return
+        if any(t.needs_admin() for t in sel) and not self.app.ensure_admin("Ces tweaks (registre machine, services)"):
+            return
         apply_ = action == "apply"
         msg = f"{'Appliquer' if apply_ else 'Restaurer'} {len(sel)} tweak(s) ?"
         warns = [f"• {t.name} : {t.lose}" for t in sel if t.risk != "safe" and apply_]
@@ -1919,12 +1956,14 @@ class TweaksTab(ttk.Frame):
                                            messagebox.showinfo("Nettoyage", f"{fmt(n)} libérés.")))
 
     def t_repair(self):
-        if messagebox.askyesno("Réparer Windows", "Lance DISM puis SFC dans une console. Cela peut prendre "
-                                                  "plusieurs minutes. Continuer ?"):
-            subprocess.Popen(["cmd", "/k", "DISM /Online /Cleanup-Image /RestoreHealth && sfc /scannow"],
-                             creationflags=0x10)  # CREATE_NEW_CONSOLE
+        if messagebox.askyesno("Réparer Windows", "Lance DISM puis SFC dans une console administrateur. Cela peut "
+                                                  "prendre plusieurs minutes. Continuer ?"):
+            if not run_elevated("cmd.exe", "/k DISM /Online /Cleanup-Image /RestoreHealth && sfc /scannow"):
+                messagebox.showwarning("Droits administrateur", "L'élévation a été refusée : outil non lancé.")
 
     def t_def_add(self):
+        if not self.app.ensure_admin("Modifier les exclusions de Microsoft Defender"):
+            return
         d = filedialog.askdirectory(title="Dossier à exclure de Defender (dossier de confiance)")
         if not d:
             return
@@ -1940,6 +1979,9 @@ class TweaksTab(ttk.Frame):
         self.app.bg(lambda: defender_add(d), done)
 
     def t_def_del(self):
+        if not self.app.ensure_admin("Modifier les exclusions de Microsoft Defender"):
+            return
+
         def listed(items):
             if not items:
                 messagebox.showinfo("Defender", "Aucune exclusion de dossier.")
@@ -2360,6 +2402,17 @@ class CleanupTab(ttk.Frame):
         sel = [self.by_id[i] for i in self.tree.selection()]
         if not sel:
             return
+        adm = [i for i in sel if i["id"] in ADMIN_CLEAN_IDS]
+        if adm and not is_admin():
+            if messagebox.askyesno("Droits administrateur requis",
+                                   "Ces éléments nécessitent les droits administrateur :\n" +
+                                   "\n".join("• " + i["name"] for i in adm) +
+                                   "\n\nRelancer en administrateur ?\n« Non » : ils seront ignorés."):
+                self.app.relaunch_admin()
+                return
+            sel = [i for i in sel if i not in adm]
+            if not sel:
+                return
         total = sum(self.sizes.get(i["id"], 0) for i in sel)
         msg = f"Nettoyer {len(sel)} élément(s) ({fmt(total)}) ?\n\n" + "\n".join("• " + i["name"] for i in sel)
         risky = [i for i in sel if i["risk"] != "safe"]
@@ -2387,11 +2440,12 @@ class DiagTab(ttk.Frame):
         self.loaded = False
         bar = ttk.Frame(self, padding=(10, 10, 10, 2))
         bar.pack(fill="x")
-        ttk.Button(bar, text="Analyser la stabilité (30 jours)", command=self.refresh).pack(side="left")
-        ttk.Button(bar, text="Test de la RAM (Windows)", command=self.t_mem).pack(side="left", padx=6)
-        ttk.Button(bar, text="Vérifier le disque C:", command=self.t_chkdsk).pack(side="left")
+        ttk.Button(bar, text="Analyser (30 jours)", command=self.refresh).pack(side="left")
+        ttk.Button(bar, text="Test de la RAM", command=self.t_mem).pack(side="left", padx=6)
+        ttk.Button(bar, text=f"Vérifier {SYS_DRIVE}", command=self.t_chkdsk).pack(side="left")
+        ttk.Button(bar, text=f"Réparer {SYS_DRIVE}…", command=self.t_chkdsk_fix).pack(side="left", padx=6)
         ttk.Button(bar, text="Journal des événements", command=lambda: os.startfile("eventvwr.msc")
-                   ).pack(side="left", padx=6)
+                   ).pack(side="left")
         self.verdict = ttk.Label(self, font=("Segoe UI", 11, "bold"), padding=(10, 6))
         self.verdict.pack(fill="x")
         self.info = make_text(self, 11)
@@ -2478,13 +2532,24 @@ class DiagTab(ttk.Frame):
         write_text(self.info, parts)
         self.app.status.config(text="Analyse de stabilité terminée.")
 
+    def elevated(self, exe, args):
+        if not run_elevated(exe, args):
+            messagebox.showwarning("Droits administrateur", "L'élévation a été refusée : outil non lancé.")
+
     def t_mem(self):
         if messagebox.askyesno("Test de la RAM", "Windows doit redémarrer pour tester la mémoire (quelques minutes). "
                                                  "Enregistrez votre travail avant de continuer. Lancer l'outil ?"):
-            subprocess.Popen(["mdsched.exe"])
+            self.elevated("mdsched.exe", "")
 
     def t_chkdsk(self):
-        subprocess.Popen(["cmd", "/k", "chkdsk C: /scan"], creationflags=0x10)  # CREATE_NEW_CONSOLE
+        # analyse en ligne : aucun redémarrage, ne répare rien ; console administrateur
+        self.elevated("cmd.exe", f"/k chkdsk {SYS_DRIVE} /scan")
+
+    def t_chkdsk_fix(self):
+        if messagebox.askyesno("Réparer le disque", f"Lance chkdsk {SYS_DRIVE} /f : si des erreurs sont trouvées, la "
+                                                    "réparation se fera au prochain redémarrage (le disque système "
+                                                    "est en cours d'utilisation). Continuer ?"):
+            self.elevated("cmd.exe", f"/k chkdsk {SYS_DRIVE} /f")
 
 
 class App(tk.Tk):
@@ -2509,6 +2574,14 @@ class App(tk.Tk):
                                 "non (purge de la standby list, services et tweaks système indisponibles)"),
                                 padding=(10, 4, 10, 8))
         self.status.pack(side="bottom", fill="x")
+        if not is_admin():
+            banner = tk.Frame(self, background="#fff3cd")
+            banner.pack(fill="x")
+            tk.Label(banner, background="#fff3cd", foreground="#664d03", anchor="w", wraplength=700, justify="left",
+                     text="Mode limité : tweaks système, services, SMART, réparation du disque… nécessitent "
+                          "les droits administrateur.").pack(side="left", padx=10, pady=4)
+            ttk.Button(banner, text="Relancer en administrateur", command=self.relaunch_admin
+                       ).pack(side="right", padx=10, pady=3)
         prof = ttk.Frame(self, padding=(10, 8, 10, 0))
         prof.pack(fill="x")
         ttk.Label(prof, text="Profil :").pack(side="left")
@@ -2673,6 +2746,27 @@ class App(tk.Tk):
     def goto(self, widget):
         self.nb.select(widget)
 
+    def ensure_admin(self, what):
+        """True si l'app est administrateur ; sinon propose de se relancer et renvoie False."""
+        if is_admin():
+            return True
+        if messagebox.askyesno("Droits administrateur requis",
+                               f"{what} nécessite les droits administrateur.\n\n"
+                               "Relancer RAM Optimizer en administrateur maintenant ?"):
+            self.relaunch_admin()
+        else:
+            self.status.config(text="Action annulée : droits administrateur requis.")
+        return False
+
+    def relaunch_admin(self):
+        self.save()
+        hist_save(self.hist)
+        if restart_as_admin():
+            self.quit_app()
+        else:
+            messagebox.showwarning("Droits administrateur", "L'élévation a été refusée ou a échoué : "
+                                                            "l'application reste en mode limité.")
+
     def on_profile(self, _=None):
         self.profile = "user" if self.prof_box.get() == "Utilisateur" else "dev"
         self.use_spare.set(self.profile == "dev")  # un utilisateur n'a pas d'outils de dev à épargner
@@ -2738,6 +2832,9 @@ class App(tk.Tk):
 
     def toggle_autostart(self):
         want = self.autostart.get()
+        if not self.ensure_admin("Le démarrage automatique avec Windows (tâche planifiée)"):
+            self.autostart.set(not want)
+            return
         if not set_autostart(want):
             self.autostart.set(not want)
             messagebox.showerror("Échec", "Impossible de modifier la tâche de démarrage "
