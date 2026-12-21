@@ -26,6 +26,7 @@ from .history import hist_load, hist_prune, hist_save
 from .ui_cpu import CpuTab
 from .ui_tweaks import StartupTab, TweaksTab
 from .ui_tools import AnalyzeTab, AppsTab, HistoryTab
+from .ui_disk import DiskTab
 from .ui_maintenance import CleanupTab, DiagTab
 
 try:  # icône de zone de notification (optionnel)
@@ -128,10 +129,12 @@ class App(tk.Tk):
         self.apps_tab = AppsTab(self.nb, self)
         self.cleanup_tab = CleanupTab(self.nb, self)
         self.diag_tab = DiagTab(self.nb, self)
+        self.disk_tab = DiskTab(self.nb, self)
         for tab, title in ((self.cpu_tab, "Processus & CPU"), (self.analyze_tab, "Analyse"),
                            (self.history_tab, "Historique"), (self.startup_tab, "Démarrage"),
                            (self.tweaks_tab, "Tweaks"), (self.apps_tab, "Applications"),
-                           (self.cleanup_tab, "Nettoyage"), (self.diag_tab, "Diagnostic")):
+                           (self.cleanup_tab, "Nettoyage"), (self.diag_tab, "Diagnostic"),
+                           (self.disk_tab, "Disque")):
             self.nb.add(tab, text=" " + title + " ")
         self.nb.bind("<<NotebookTabChanged>>", self.on_tab)
 
