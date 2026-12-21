@@ -15,6 +15,7 @@ Ce que fait l'outil :
   - Terminer un groupe de processus (avec confirmation, processus système refusés).
   - Génère un .wslconfig pour plafonner la RAM de WSL2 / Docker (souvent le plus gros gain).
 """
+import codecs
 import ctypes
 import ctypes.wintypes as wt
 import datetime
@@ -1624,6 +1625,97 @@ def build_recommendations(ctx, profile="dev"):
         add("info", "", "Rien d'urgent", "Votre PC est en bonne forme.")
     return recs
 
+# ---- vérification du disque exécutée par l'application (sortie visible) ---------------------
+OEM = "oem"  # page de code de la console Windows (chkdsk y écrit)
+DENIED_MARKERS = ("accès refusé", "acces refuse", "access is denied", "privilèges suffisants",
+                  "sufficient privileges", "accès est refusé")
+CHKDSK_CODES = {0: ("ok", "Aucune erreur détectée."),
+                1: ("ok", "Des erreurs ont été trouvées et corrigées."),
+                2: ("warn", "Nettoyage effectué ; des erreurs peuvent subsister : utilisez « Réparer »."),
+                3: ("bad", "Vérification impossible ou erreurs non corrigées.")}
+DENIED_HELP = ("Windows refuse l'accès au volume, même avec les droits administrateur. Causes fréquentes :\n"
+               "• un antivirus ou une protection tierce bloque chkdsk (mettez-la en pause quelques minutes) ;\n"
+               "• « Accès contrôlé aux dossiers » de Sécurité Windows ;\n"
+               "• une stratégie de sécurité (AppLocker…) sur ce PC.\n"
+               "Test rapide : ouvrez « Invite de commandes (admin) » et tapez  chkdsk C: /scan . Si le message est "
+               "identique, la restriction vient de Windows et pas de RAM Optimizer.")
+
+
+def looks_denied(text):
+    low = (text or "").lower()
+    return any(m in low for m in DENIED_MARKERS)
+
+
+def stream_command(cmd, on_text, stdin_text=None, encoding=None, cwd=None):
+    """Exécute cmd, envoie sa sortie à on_text(str) au fil de l'eau, renvoie le code de sortie."""
+    enc = encoding or OEM
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE if stdin_text else None, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, creationflags=_NOWIN, cwd=cwd)
+    if stdin_text:
+        try:
+            p.stdin.write(stdin_text.encode(enc, "replace"))
+            p.stdin.close()
+        except OSError:
+            pass
+    dec = codecs.getincrementaldecoder(enc)(errors="replace")
+    while True:
+        chunk = p.stdout.read1(512) if hasattr(p.stdout, "read1") else p.stdout.read(512)
+        if not chunk:
+            break
+        txt = dec.decode(chunk)
+        if txt:
+            on_text(txt)
+    tail = dec.decode(b"", final=True)
+    if tail:
+        on_text(tail)
+    return p.wait()
+
+
+def _repair_volume_verdict(code, text):
+    low = (text or "").lower()
+    if looks_denied(text) or "not recognized" in low or "n'est pas reconnu" in low:
+        return None
+    if "noerrorsfound" in low:
+        return "ok", "Aucune erreur détectée (via Repair-Volume)."
+    if "error" in low:
+        return "warn", "Des erreurs ont été signalées : utilisez « Réparer »."
+    if code == 0 and low.strip():
+        return "warn", "Résultat de Repair-Volume : " + text.strip()[:120]
+    return None
+
+
+def run_disk_check(drive, on_text, fix=False):
+    """Analyse (chkdsk /scan, puis Repair-Volume en secours) ou réparation (chkdsk /f). Renvoie (niveau, message)."""
+    cwd = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+    buf = []
+
+    def collect(t):
+        buf.append(t)
+        on_text(t)
+
+    if fix:
+        on_text(f"> chkdsk {drive} /f\n\n")
+        stream_command(["chkdsk", drive, "/f"], collect, stdin_text="O\nY\n", cwd=cwd)  # accepte la planification
+        if looks_denied("".join(buf)):
+            return "bad", "Accès refusé par Windows."
+        return "ok", "Si une réparation au redémarrage est annoncée ci-dessus, elle aura lieu au prochain démarrage."
+    on_text(f"> chkdsk {drive} /scan\n\n")
+    code = stream_command(["chkdsk", drive, "/scan"], collect, cwd=cwd)
+    if not looks_denied("".join(buf)):
+        level, msg = CHKDSK_CODES.get(code, ("warn", f"chkdsk s'est terminé avec le code {code} : lisez le détail."))
+        return level, msg
+    letter = drive.rstrip(":\\/")[:1]
+    on_text(f"\n\nchkdsk a été refusé. Essai avec l'outil PowerShell équivalent…\n\n> Repair-Volume -DriveLetter {letter} -Scan\n\n")
+    buf2 = []
+
+    def collect2(t):
+        buf2.append(t)
+        on_text(t)
+
+    code2 = stream_command(["powershell", "-NoProfile", "-Command", f"Repair-Volume -DriveLetter {letter} -Scan"],
+                           collect2, cwd=cwd)
+    verdict = _repair_volume_verdict(code2, "".join(buf2))
+    return verdict if verdict else ("bad", "Accès refusé par Windows.")
 # END LOGIC
 
 
@@ -2433,6 +2525,66 @@ class CleanupTab(ttk.Frame):
         self.app.bg(job, done)
 
 
+class DiskCheckWindow(tk.Toplevel):
+    def __init__(self, app, title, drive, fix=False):
+        super().__init__(app)
+        self.app = app
+        self.title(title)
+        self.geometry("780x500")
+        self.transient(app)
+        self.status = ttk.Label(self, text="Vérification en cours… (cela peut durer plusieurs minutes)",
+                                font=("Segoe UI", 10, "bold"), padding=(10, 8))
+        self.status.pack(fill="x")
+        self.pb = ttk.Progressbar(self, mode="indeterminate")
+        self.pb.pack(fill="x", padx=10)
+        self.pb.start(12)
+        wrap = ttk.Frame(self)
+        wrap.pack(fill="both", expand=True, padx=10, pady=8)
+        self.text = tk.Text(wrap, wrap="word", font=("Consolas", 9), state="disabled", relief="solid", borderwidth=1)
+        sb = ttk.Scrollbar(wrap, orient="vertical", command=self.text.yview)
+        self.text.configure(yscrollcommand=sb.set)
+        self.text.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        bar = ttk.Frame(self, padding=(10, 0, 10, 10))
+        bar.pack(fill="x")
+        ttk.Button(bar, text="Copier le texte", command=self.copy).pack(side="left")
+        ttk.Button(bar, text="Fermer", command=self.destroy).pack(side="right")
+        threading.Thread(target=self.work, args=(drive, fix), daemon=True).start()
+
+    def post(self, fn):
+        self.app.q.put(lambda: fn() if self.winfo_exists() else None)
+
+    def work(self, drive, fix):
+        try:
+            level, msg = run_disk_check(drive, lambda t: self.post(lambda: self.append(t)), fix)
+        except Exception as ex:
+            level, msg = "bad", f"Erreur : {ex}"
+        self.post(lambda: self.finish(level, msg))
+
+    def append(self, txt):
+        t = self.text
+        t.config(state="normal")
+        for i, part in enumerate(txt.replace("\r\n", "\n").split("\r")):
+            if i > 0:  # retour chariot : la ligne de progression est réécrite
+                t.delete("end-1c linestart", "end-1c")
+            t.insert("end", part)
+        t.see("end")
+        t.config(state="disabled")
+
+    def finish(self, level, msg):
+        self.pb.stop()
+        self.pb.pack_forget()
+        colors = {"ok": "#1e8c50", "warn": "#c27a00", "bad": "#c0392b"}
+        self.status.config(text=msg, foreground=colors[level])
+        if level == "bad" and "refus" in msg.lower():
+            self.append("\n\n" + DENIED_HELP + "\n")
+        self.app.status.config(text="Vérification du disque : " + msg)
+
+    def copy(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.text.get("1.0", "end"))
+
+
 class DiagTab(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent)
@@ -2542,14 +2694,17 @@ class DiagTab(ttk.Frame):
             self.elevated("mdsched.exe", "")
 
     def t_chkdsk(self):
-        # analyse en ligne : aucun redémarrage, ne répare rien ; console administrateur
-        self.elevated("cmd.exe", f"/k chkdsk {SYS_DRIVE} /scan")
+        # analyse en ligne : aucun redémarrage, ne répare rien ; exécutée par l'app (déjà administrateur)
+        if self.app.ensure_admin("La vérification du disque"):
+            DiskCheckWindow(self.app, f"Vérification du disque {SYS_DRIVE}", SYS_DRIVE)
 
     def t_chkdsk_fix(self):
+        if not self.app.ensure_admin("La réparation du disque"):
+            return
         if messagebox.askyesno("Réparer le disque", f"Lance chkdsk {SYS_DRIVE} /f : si des erreurs sont trouvées, la "
                                                     "réparation se fera au prochain redémarrage (le disque système "
                                                     "est en cours d'utilisation). Continuer ?"):
-            self.elevated("cmd.exe", f"/k chkdsk {SYS_DRIVE} /f")
+            DiskCheckWindow(self.app, f"Réparation du disque {SYS_DRIVE}", SYS_DRIVE, fix=True)
 
 
 class App(tk.Tk):
