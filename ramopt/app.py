@@ -26,6 +26,7 @@ from .history import hist_load, hist_prune, hist_save
 from .ui_cpu import CpuTab
 from .ui_tweaks import StartupTab, TweaksTab
 from .ui_tools import AnalyzeTab, AppsTab, HistoryTab
+from .theme import apply_theme
 from .ui_disk import DiskTab
 from .ui_maintenance import CleanupTab, DiagTab
 
@@ -38,8 +39,9 @@ except ImportError:
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
+        apply_theme(self)
         self.title("RAM & CPU Optimizer — stabilité d'abord")
-        self.geometry("980x720")
+        self.geometry("1060x760")
         self.minsize(860, 580)
         self.cfg = load_settings()
         self.spare = set(self.cfg.get("spare", DEV_DEFAULT))
