@@ -4,6 +4,9 @@ from tkinter import ttk
 # END LOGIC
 
 
+from .theme import col
+
+
 def pick_from_list(parent, title, items):
     win = tk.Toplevel(parent)
     win.title(title)
@@ -40,7 +43,7 @@ def make_text(parent, height):
     t = tk.Text(parent, height=height, wrap="word", relief="solid", borderwidth=1, padx=10, pady=6,
                 font=("Segoe UI", 9), state="disabled")
     t.tag_configure("h", font=("Segoe UI", 9, "bold"))
-    t.tag_configure("ok", foreground="#4ade80")
-    t.tag_configure("warn", foreground="#fbbf24")
-    t.tag_configure("bad", foreground="#f87171")
+    t.tag_configure("ok", foreground=col("#4ade80"))
+    t.tag_configure("warn", foreground=col("#fbbf24"))
+    t.tag_configure("bad", foreground=col("#f87171"))
     return t

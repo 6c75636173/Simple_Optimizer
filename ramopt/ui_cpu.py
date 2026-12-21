@@ -2,6 +2,7 @@ import os
 import psutil
 from tkinter import messagebox, simpledialog, ttk
 
+from .theme import col
 from .core import CRITICAL_EXES, fmt
 from .registry import (
     CpuProcessTracker,
@@ -46,8 +47,8 @@ class MinProcTab(ttk.Frame):
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        self.tree.tag_configure("off", foreground="#4ade80")
-        self.info = ttk.Label(self, padding=(6, 6), foreground="#9aa4b8", wraplength=860, justify="left",
+        self.tree.tag_configure("off", foreground=col("#4ade80"))
+        self.info = ttk.Label(self, padding=(6, 6), foreground=col("#9aa4b8"), wraplength=860, justify="left",
                               text="Les changements sont écrits dans Windows : ils restent après un redémarrage, "
                                    "même app fermée. Une grosse mise à jour Windows peut en réactiver certains.")
         self.info.pack(fill="x")
@@ -138,7 +139,7 @@ class CpuTab(ttk.Frame):
         self.cpu_label.pack(anchor="w")
         self.cpu_bar = ttk.Progressbar(top, maximum=100)
         self.cpu_bar.pack(fill="x", pady=4)
-        self.cpu_detail = ttk.Label(top, foreground="#a7b0c3",
+        self.cpu_detail = ttk.Label(top, foreground=col("#a7b0c3"),
                                     text="Les règles de priorité (IFEO), réglages système et tâches planifiées "
                                          "désactivées persistent après redémarrage même lorsque l'app est fermée.")
         self.cpu_detail.pack(anchor="w")
@@ -171,9 +172,9 @@ class CpuTab(ttk.Frame):
         self.proc_tree.configure(yscrollcommand=sb1.set)
         self.proc_tree.pack(side="left", fill="both", expand=True)
         sb1.pack(side="right", fill="y")
-        self.proc_tree.tag_configure("low", foreground="#4ade80")
-        self.proc_tree.tag_configure("offline", foreground="#8b94a8")
-        ttk.Label(p_tab, padding=(6, 6), foreground="#9aa4b8", wraplength=860, justify="left",
+        self.proc_tree.tag_configure("low", foreground=col("#4ade80"))
+        self.proc_tree.tag_configure("offline", foreground=col("#8b94a8"))
+        ttk.Label(p_tab, padding=(6, 6), foreground=col("#9aa4b8"), wraplength=860, justify="left",
                   text="« Priorité Basse (persistant) » inscrit une règle dans le registre Windows (IFEO PerfOptions) : "
                        "le processus est bridé immédiatement et redémarrera toujours en priorité CPU basse et E/S "
                        "très basse, même après redémarrage du PC et sans RAM Optimizer lancé.").pack(fill="x")
@@ -203,7 +204,7 @@ class CpuTab(ttk.Frame):
         self.cpu_tree.configure(yscrollcommand=sb2.set)
         self.cpu_tree.pack(side="left", fill="both", expand=True)
         sb2.pack(side="right", fill="y")
-        self.cpu_tree.tag_configure("on", foreground="#4ade80")
+        self.cpu_tree.tag_configure("on", foreground=col("#4ade80"))
         self.cpu_tree.bind("<<TreeviewSelect>>", self.on_cpu_tweak_select)
 
         self.cpu_desc = make_text(r_tab, 6)
@@ -235,7 +236,7 @@ class CpuTab(ttk.Frame):
         self.task_tree.configure(yscrollcommand=sb3.set)
         self.task_tree.pack(side="left", fill="both", expand=True)
         sb3.pack(side="right", fill="y")
-        self.task_tree.tag_configure("off", foreground="#7d879c")
+        self.task_tree.tag_configure("off", foreground=col("#7d879c"))
         self.task_desc = make_text(t_tab, 4)
         self.task_desc.pack(fill="x", padx=6, pady=6)
         write_text(self.task_desc, [("Ces tâches réveillent régulièrement des processus invisibles (télémétrie, "

@@ -3,6 +3,7 @@ import subprocess
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from .theme import col
 from .core import HKLM, _NOWIN, fmt, run_elevated
 from .registry import RISK, collect_startup, set_entry
 from .tweaks import build_tweaks
@@ -44,12 +45,12 @@ class StartupTab(ttk.Frame):
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        self.tree.tag_configure("off", foreground="#7d879c")
+        self.tree.tag_configure("off", foreground=col("#7d879c"))
         self.tree.bind("<<TreeviewSelect>>", self.on_select)
 
         self.summary = ttk.Label(self, padding=(10, 6))
         self.summary.pack(fill="x")
-        ttk.Label(self, padding=(10, 0, 10, 8), foreground="#9aa4b8", wraplength=840, justify="left",
+        ttk.Label(self, padding=(10, 0, 10, 8), foreground=col("#9aa4b8"), wraplength=840, justify="left",
                   text="Désactiver est réversible (même mécanisme que le Gestionnaire des tâches). Les services "
                        "passent en démarrage manuel et sont arrêtés immédiatement ; Windows ou vos outils "
                        "peuvent encore les lancer à la demande.").pack(fill="x")
@@ -163,8 +164,8 @@ class TweaksTab(ttk.Frame):
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        self.tree.tag_configure("on", foreground="#4ade80")
-        self.tree.tag_configure("na", foreground="#7d879c")
+        self.tree.tag_configure("on", foreground=col("#4ade80"))
+        self.tree.tag_configure("na", foreground=col("#7d879c"))
         self.tree.bind("<<TreeviewSelect>>", self.on_select)
 
         self.desc = tk.Text(self, height=8, wrap="word", relief="solid", borderwidth=1, padx=10, pady=6,

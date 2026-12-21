@@ -1,10 +1,26 @@
-"""Thème sombre et moderne de l'application (toutes les couleurs sont ici)."""
+"""Thèmes clair et sombre de l'application (toutes les couleurs sont ici)."""
 import ctypes
 from tkinter import font as tkfont, ttk
 
-BG, CARD, TEXT, MUTED = "#11151e", "#1a1f2b", "#e5e9f2", "#9aa4b8"
-ACCENT, HOVER, SOFT, LINE = "#2563eb", "#3b76f0", "#26344f", "#2e3647"
-HEAD, TAB_ON = "#222938", "#7cacff"
+from .core import load_settings
+
+THEME = load_settings().get("theme", "dark")  # "dark" ou "light", lu au démarrage
+DARK = THEME != "light"
+_P = (("#11151e", "#1a1f2b", "#e5e9f2", "#9aa4b8", "#2563eb", "#3b76f0", "#26344f", "#2e3647",
+       "#222938", "#7cacff", "#3a445a") if DARK else
+      ("#f4f6fb", "#ffffff", "#1f2937", "#6b7280", "#2563eb", "#1d4ed8", "#dbeafe", "#dde3ee",
+       "#eaeef6", "#2563eb", "#c7d0e0"))
+BG, CARD, TEXT, MUTED, ACCENT, HOVER, SOFT, LINE, HEAD, TAB_ON, SCROLL = _P
+
+# couleurs écrites pour le thème sombre -> équivalent clair
+_LIGHT = {"3a2f12": "fff3cd", "ffd666": "664d03", "9aa4b8": "666666", "a7b0c3": "555555",
+          "8b94a8": "777777", "7d879c": "888888", "4ade80": "1e8c50", "fbbf24": "c27a00",
+          "f87171": "c0392b", "e5e9f2": "222222", "1a1f2b": "ffffff", "2e3647": "dddddd",
+          "252c3b": "f0f0f0", "14382a": "d5f0e0"}
+
+
+def col(dark):
+    return dark if DARK else "#" + _LIGHT.get(dark[1:], dark[1:])
 
 
 def dark_title_bar(window):
@@ -51,7 +67,7 @@ def apply_theme(root):
         st.configure(widget, indicatorbackground=CARD, indicatorforeground=ACCENT, padding=3)
         st.map(widget, background=[("active", BG)])
     st.configure("TProgressbar", background=ACCENT, bordercolor=LINE, thickness=10)
-    st.configure("TScrollbar", background="#3a445a", troughcolor=BG, borderwidth=0, arrowcolor=MUTED)
+    st.configure("TScrollbar", background=SCROLL, troughcolor=BG, borderwidth=0, arrowcolor=MUTED)
 
     for key, value in (("*Text.background", CARD), ("*Text.foreground", TEXT),
                        ("*Listbox.background", CARD), ("*Listbox.foreground", TEXT),
@@ -61,4 +77,5 @@ def apply_theme(root):
                        ("*Text.insertBackground", TEXT), ("*Text.selectBackground", SOFT),
                        ("*Text.highlightBackground", LINE)):
         root.option_add(key, value)
-    dark_title_bar(root)
+    if DARK:
+        dark_title_bar(root)

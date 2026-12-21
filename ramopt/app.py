@@ -8,6 +8,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
+from .theme import col
 from .core import (
     DEV_DEFAULT,
     MIN_TRIM_MB,
@@ -26,7 +27,7 @@ from .history import hist_load, hist_prune, hist_save
 from .ui_cpu import CpuTab
 from .ui_tweaks import StartupTab, TweaksTab
 from .ui_tools import AnalyzeTab, AppsTab, HistoryTab
-from .theme import apply_theme
+from .theme import THEME, apply_theme
 from .ui_disk import DiskTab
 from .ui_maintenance import CleanupTab, DiagTab
 
@@ -60,9 +61,9 @@ class App(tk.Tk):
                                 padding=(10, 4, 10, 8))
         self.status.pack(side="bottom", fill="x")
         if not is_admin():
-            banner = tk.Frame(self, background="#3a2f12")
+            banner = tk.Frame(self, background=col("#3a2f12"))
             banner.pack(fill="x")
-            tk.Label(banner, background="#3a2f12", foreground="#ffd666", anchor="w", wraplength=700, justify="left",
+            tk.Label(banner, background=col("#3a2f12"), foreground=col("#ffd666"), anchor="w", wraplength=700, justify="left",
                      text="Mode limité : tweaks système, règles CPU persistantes, services, SMART… nécessitent "
                           "les droits administrateur.").pack(side="left", padx=10, pady=4)
             ttk.Button(banner, text="Relancer en administrateur", command=self.relaunch_admin
@@ -74,9 +75,14 @@ class App(tk.Tk):
         self.prof_box.set("Utilisateur" if self.profile == "user" else "Développeur")
         self.prof_box.pack(side="left", padx=6)
         self.prof_box.bind("<<ComboboxSelected>>", self.on_profile)
-        ttk.Label(prof, foreground="#9aa4b8",
+        ttk.Label(prof, foreground=col("#9aa4b8"),
                   text="Utilisateur : RAM libérée au maximum, conseils simplifiés.  "
                        "Développeur : outils de dev épargnés, options en plus.").pack(side="left", padx=6)
+        self.theme_box = ttk.Combobox(prof, values=("Sombre", "Clair"), state="readonly", width=8)
+        self.theme_box.set("Clair" if THEME == "light" else "Sombre")
+        self.theme_box.pack(side="right")
+        self.theme_box.bind("<<ComboboxSelected>>", self.on_theme)
+        ttk.Label(prof, text="Thème :").pack(side="right", padx=6)
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill="both", expand=True)
         mem = ttk.Frame(self.nb)
@@ -255,6 +261,12 @@ class App(tk.Tk):
             messagebox.showwarning("Droits administrateur", "L'élévation a été refusée ou a échoué : "
                                                             "l'application reste en mode limité.")
 
+    def on_theme(self, _=None):
+        self.cfg["theme"] = "light" if self.theme_box.get() == "Clair" else "dark"
+        save_settings(self.cfg)
+        messagebox.showinfo("Thème", "Le thème sera appliqué au prochain démarrage.\n"
+                            "Quittez complètement l'application, y compris l'icône près de l'horloge.")
+
     def on_profile(self, _=None):
         self.profile = "user" if self.prof_box.get() == "Utilisateur" else "dev"
         self.use_spare.set(self.profile == "dev")
@@ -317,7 +329,8 @@ class App(tk.Tk):
         save_settings({"spare": sorted(self.spare), "use_spare": self.use_spare.get(),
                        "auto": self.auto.get(), "threshold": self.thr(),
                        "svc_orig": self.svc_orig, "profile": self.profile,
-                       "removed_apps": self.removed_apps})
+                       "removed_apps": self.removed_apps,
+                       "theme": self.cfg.get("theme", "dark")})
 
     def toggle_autostart(self):
         want = self.autostart.get()

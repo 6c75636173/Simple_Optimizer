@@ -5,6 +5,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from .theme import col
 from .core import SYS_DRIVE, fmt, is_admin, run_elevated
 from .registry import RISK
 from .apps import KIND_LABEL
@@ -41,7 +42,7 @@ class CleanupTab(ttk.Frame):
         self.tree.bind("<<TreeviewSelect>>", self.on_select)
         self.total = ttk.Label(self, padding=(10, 8), font=("Segoe UI", 10, "bold"))
         self.total.pack(fill="x")
-        ttk.Label(self, padding=(10, 0, 10, 8), foreground="#a7b0c3", wraplength=860, justify="left",
+        ttk.Label(self, padding=(10, 0, 10, 8), foreground=col("#a7b0c3"), wraplength=860, justify="left",
                   text="Rien n'est supprimé avant votre confirmation. Les éléments à risque modéré ne sont jamais "
                        "cochés d'office. Les fichiers en cours d'utilisation sont ignorés.").pack(fill="x")
 
@@ -156,7 +157,7 @@ class DiskCheckWindow(tk.Toplevel):
     def finish(self, level, msg):
         self.pb.stop()
         self.pb.pack_forget()
-        colors = {"ok": "#4ade80", "warn": "#fbbf24", "bad": "#f87171"}
+        colors = {"ok": col("#4ade80"), "warn": col("#fbbf24"), "bad": col("#f87171")}
         self.status.config(text=msg, foreground=colors[level])
         if level == "bad" and "refus" in msg.lower():
             self.append("\n\n" + DENIED_HELP + "\n")
@@ -205,7 +206,7 @@ class DiagTab(ttk.Frame):
     def refresh(self):
         self.loaded = True
         self.verdict.config(text="Analyse en cours… (lecture des journaux Windows, jusqu'à une minute)",
-                            foreground="#9aa4b8")
+                            foreground=col("#9aa4b8"))
         self.app.status.config(text="Analyse de la stabilité…")
 
         def job():
@@ -222,7 +223,7 @@ class DiagTab(ttk.Frame):
         self.app.bg(job, self.render)
 
     def render(self, res):
-        colors = {"ok": "#4ade80", "warn": "#fbbf24", "bad": "#f87171"}
+        colors = {"ok": col("#4ade80"), "warn": col("#fbbf24"), "bad": col("#f87171")}
         parts = []
         ev = res.get("events")
         self.tree.delete(*self.tree.get_children())

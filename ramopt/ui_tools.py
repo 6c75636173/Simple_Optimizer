@@ -2,6 +2,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from .theme import col
 from .core import fmt
 from .registry import RISK
 from .apps import catalog_lookup, list_apps, remove_app, restore_app
@@ -21,7 +22,7 @@ class AnalyzeTab(ttk.Frame):
         self.btn = ttk.Button(bar, text="🔍 Analyser mon PC", command=self.run)
         self.btn.pack(side="left")
         self.pb = ttk.Progressbar(bar, mode="indeterminate", length=150)
-        ttk.Label(bar, foreground="#9aa4b8", text="  L'analyse ne modifie rien : elle propose des actions chiffrées."
+        ttk.Label(bar, foreground=col("#9aa4b8"), text="  L'analyse ne modifie rien : elle propose des actions chiffrées."
                   ).pack(side="left")
 
         wrap = ttk.Frame(self)
@@ -35,9 +36,9 @@ class AnalyzeTab(ttk.Frame):
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        self.tree.tag_configure("crit", foreground="#f87171")
-        self.tree.tag_configure("warn", foreground="#fbbf24")
-        self.tree.tag_configure("info", foreground="#e5e9f2")
+        self.tree.tag_configure("crit", foreground=col("#f87171"))
+        self.tree.tag_configure("warn", foreground=col("#fbbf24"))
+        self.tree.tag_configure("info", foreground=col("#e5e9f2"))
         self.tree.bind("<<TreeviewSelect>>", self.on_select)
 
         self.detail = make_text(self, 5)
@@ -125,9 +126,9 @@ class HistoryTab(ttk.Frame):
         self.range.set("3 h")
         self.range.pack(side="left", padx=6)
         self.range.bind("<<ComboboxSelected>>", lambda e: self.redraw())
-        ttk.Label(bar, foreground="#9aa4b8", text="Une mesure par minute, conservée 12 h même après redémarrage "
+        ttk.Label(bar, foreground=col("#9aa4b8"), text="Une mesure par minute, conservée 12 h même après redémarrage "
                   "de l'application. Survolez la courbe pour voir qui consommait.").pack(side="left", padx=10)
-        self.canvas = tk.Canvas(self, background="#1a1f2b", highlightthickness=1, highlightbackground="#2e3647",
+        self.canvas = tk.Canvas(self, background=col("#1a1f2b"), highlightthickness=1, highlightbackground=col("#2e3647"),
                                 height=260)
         self.canvas.pack(fill="both", expand=True, padx=10)
         self.canvas.bind("<Configure>", lambda e: self.redraw())
@@ -165,29 +166,29 @@ class HistoryTab(ttk.Frame):
             return T + (1 - pct / 100) * ph
 
         for pct in (0, 25, 50, 75, 100):
-            c.create_line(L, y_of(pct), w - R, y_of(pct), fill="#2e3647")
-            c.create_text(L - 6, y_of(pct), text=f"{pct} %", anchor="e", fill="#8b94a8", font=("Segoe UI", 8))
+            c.create_line(L, y_of(pct), w - R, y_of(pct), fill=col("#2e3647"))
+            c.create_text(L - 6, y_of(pct), text=f"{pct} %", anchor="e", fill=col("#8b94a8"), font=("Segoe UI", 8))
         for i in range(7):
             ts = t0 + i * span / 6
             x = L + i * pw / 6
-            c.create_line(x, T, x, T + ph, fill="#252c3b")
-            c.create_text(x, T + ph + 12, text=time.strftime("%H:%M", time.localtime(ts)), fill="#8b94a8",
+            c.create_line(x, T, x, T + ph, fill=col("#252c3b"))
+            c.create_text(x, T + ph + 12, text=time.strftime("%H:%M", time.localtime(ts)), fill=col("#8b94a8"),
                           font=("Segoe UI", 8))
         thr = self.app.thr()
-        c.create_line(L, y_of(thr), w - R, y_of(thr), fill="#f87171", dash=(4, 3))
-        c.create_text(w - R - 4, y_of(thr) - 8, text=f"seuil auto {thr} %", anchor="e", fill="#f87171",
+        c.create_line(L, y_of(thr), w - R, y_of(thr), fill=col("#f87171"), dash=(4, 3))
+        c.create_text(w - R - 4, y_of(thr) - 8, text=f"seuil auto {thr} %", anchor="e", fill=col("#f87171"),
                       font=("Segoe UI", 8))
         if len(self.pts) < 2:
             c.create_text(w / 2, h / 2, text="Pas encore assez de données : une mesure est prise chaque minute.",
-                          fill="#8b94a8")
+                          fill=col("#8b94a8"))
             self.xs = []
             self.fill_peaks(t0)
             return
         self.xs = [L + (p[0] - t0) / span * pw for p in self.pts]
         ys = [y_of(p[1]) for p in self.pts]
         flat = [v for xy in zip(self.xs, ys) for v in xy]
-        c.create_polygon([self.xs[0], T + ph] + flat + [self.xs[-1], T + ph], fill="#14382a", outline="")
-        c.create_line(*flat, fill="#4ade80", width=2)
+        c.create_polygon([self.xs[0], T + ph] + flat + [self.xs[-1], T + ph], fill=col("#14382a"), outline="")
+        c.create_line(*flat, fill=col("#4ade80"), width=2)
         self.fill_peaks(t0)
 
     def fill_peaks(self, t0):
@@ -205,12 +206,12 @@ class HistoryTab(ttk.Frame):
         i = min(range(len(self.xs)), key=lambda k: abs(self.xs[k] - ev.x))
         p, x = self.pts[i], self.xs[i]
         L, T, pw, ph, _t0, _span = self.geom
-        c.create_line(x, T, x, T + ph, fill="#7d879c", tags="hover")
+        c.create_line(x, T, x, T + ph, fill=col("#7d879c"), tags="hover")
         txt = (f"{time.strftime('%H:%M', time.localtime(p[0]))} · {p[1]:.0f} % ({fmt(p[2] * 1048576)})" +
                (f" · plus gros : {p[3]} ({fmt(p[4] * 1048576)})" if p[3] else ""))
         anchor = "e" if x > L + pw / 2 else "w"
         c.create_text(x + (-6 if anchor == "e" else 6), T + 8, text=txt, anchor=anchor, tags="hover",
-                      font=("Segoe UI", 9, "bold"), fill="#e5e9f2")
+                      font=("Segoe UI", 9, "bold"), fill=col("#e5e9f2"))
 
 
 class AppsTab(ttk.Frame):
@@ -239,8 +240,8 @@ class AppsTab(ttk.Frame):
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        self.tree.tag_configure("gone", foreground="#7d879c")
-        ttk.Label(self, padding=(10, 8), foreground="#a7b0c3", wraplength=860, justify="left",
+        self.tree.tag_configure("gone", foreground=col("#7d879c"))
+        ttk.Label(self, padding=(10, 8), foreground=col("#a7b0c3"), wraplength=860, justify="left",
                   text="Désinstaller une application du Store est réversible : « Réinstaller » la remet en place "
                        "ou ouvre sa page dans le Microsoft Store. Seules les applications de cette liste peuvent "
                        "être touchées, jamais les composants essentiels de Windows. Une grosse mise à jour de "
