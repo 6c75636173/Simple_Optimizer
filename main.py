@@ -1,19 +1,11 @@
 """
-RAM Optimizer - optimiseur de mémoire Windows orienté STABILITÉ.
+RAM Optimizer - optimiseur de mémoire et processeur Windows orienté STABILITÉ.
 
 Installation :   pip install psutil pystray pillow
 Lancement :      python ram_optimizer.py   (demande tout seul les droits admin via UAC)
-Onglets :        Mémoire | Analyse | Historique | Démarrage | Tweaks | Applications | Nettoyage | Diagnostic
+Onglets :        Mémoire | Processus & CPU | Analyse | Historique | Démarrage | Tweaks | Applications | Nettoyage | Diagnostic
 Persistance :    fermer la fenêtre = réduction dans la zone de notification ;
-                 case "Lancer au démarrage de Windows" = tâche planifiée admin (sans UAC).
-
-Ce que fait l'outil :
-  - Affiche l'utilisation de la RAM et les plus gros consommateurs (regroupés par nom).
-  - "Libérer la RAM" : réduit le working set des processus inactifs (EmptyWorkingSet)
-    + purge de la standby list (si administrateur). Rien n'est tué.
-  - Mode auto : déclenche la libération quand la RAM dépasse un seuil.
-  - Terminer un groupe de processus (avec confirmation, processus système refusés).
-  - Génère un .wslconfig pour plafonner la RAM de WSL2 / Docker (souvent le plus gros gain).
+                 règles IFEO, tâches planifiées et tweaks registre persistent après redémarrage même app fermée.
 """
 import codecs
 import ctypes
@@ -57,6 +49,14 @@ PROTECTED = {
     "csrss.exe", "wininit.exe", "services.exe", "lsass.exe", "winlogon.exe",
     "svchost.exe", "dwm.exe", "fontdrvhost.exe", "explorer.exe", "msmpeng.exe",
     "securityhealthservice.exe", "sihost.exe", "taskhostw.exe", "ctfmon.exe",
+}
+# Jamais modifiés via IFEO (stabilité noyau / audio / interface)
+CRITICAL_EXES = PROTECTED | {
+    "audiodg.exe", "wudfhost.exe", "dashost.exe", "dllhost.exe", "runtimebroker.exe",
+    "searchindexer.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe",
+    "textinputhost.exe", "applicationframehost.exe", "smartscreen.exe", "spoolsv.exe",
+    "conhost.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "python.exe", "pythonw.exe",
+    "ram_optimizer.exe",
 }
 # Épargnés lors du trim (pour éviter des ralentissements) — modifiable dans l'UI
 DEV_DEFAULT = {
@@ -149,8 +149,7 @@ def restart_as_admin() -> bool:
 
 
 def run_elevated(exe, args) -> bool:
-    """Lance un outil externe avec les droits administrateur (invite UAC si nécessaire).
-    args : chaîne passée telle quelle (pas de guillemets superflus autour des commandes cmd) ou liste."""
+    """Lance un outil externe avec les droits administrateur (invite UAC si nécessaire)."""
     params = args if isinstance(args, str) else subprocess.list2cmdline(args)
     return ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, params, None, 1) > 32
 
@@ -186,8 +185,7 @@ def autostart_enabled() -> bool:
 
 
 def set_autostart(on: bool) -> bool:
-    """Tâche planifiée à l'ouverture de session, niveau le plus élevé (pas d'UAC),
-    sans restriction batterie ni limite de durée."""
+    """Tâche planifiée à l'ouverture de session, niveau le plus élevé (pas d'UAC)."""
     if not on:
         r = subprocess.run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"],
                            capture_output=True, creationflags=_NOWIN)
@@ -247,7 +245,6 @@ def purge_standby_list() -> bool:
     if not is_admin() or not _enable_privilege("SeProfileSingleProcessPrivilege"):
         return False
     cmd = ctypes.c_int(4)  # MemoryPurgeStandbyList
-    # SystemMemoryListInformation = 80
     status = ntdll.NtSetSystemInformation(80, ctypes.byref(cmd), ctypes.sizeof(cmd))
     return status == 0
 
@@ -306,10 +303,7 @@ def fmt(b):
 
 
 # ----------------------------------------------------------------------------
-# Interface
-# ----------------------------------------------------------------------------
-# ----------------------------------------------------------------------------
-# BEGIN LOGIC - registre, services, démarrage, tweaks (sans interface)
+# BEGIN LOGIC - registre, services, démarrage, tweaks, CPU/processus (sans interface)
 # ----------------------------------------------------------------------------
 HKCU = winreg.HKEY_CURRENT_USER if winreg else None
 HKLM = winreg.HKEY_LOCAL_MACHINE if winreg else None
@@ -354,6 +348,242 @@ def reg_enum(root, path):
     except OSError:
         pass
     return out
+
+
+# ---- Processus & Processeur (persistant via IFEO, Registre, Tâches planifiées) ----
+IFEO_ROOT = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options"
+IFEO_PRIO_LABELS = {
+    1: "Basse (persistant)",
+    5: "Inférieure à la normale",
+    2: "Normale",
+    6: "Supérieure à la normale",
+    3: "Haute",
+}
+
+
+def _norm_exe(exe: str) -> str:
+    exe = os.path.basename((exe or "").strip().strip('"')).lower()
+    if exe and not exe.endswith(".exe"):
+        exe += ".exe"
+    return exe
+
+
+def ifeo_get_rules() -> dict:
+    """Retourne {exe_lower: cpu_prio_int} depuis HKLM\\...\\Image File Execution Options."""
+    rules = {}
+    if winreg is None:
+        return rules
+    try:
+        with winreg.OpenKey(HKLM, IFEO_ROOT, 0, winreg.KEY_READ | _WOW64) as k:
+            i = 0
+            while True:
+                try:
+                    sub = winreg.EnumKey(k, i)
+                except OSError:
+                    break
+                i += 1
+                prio = reg_get(HKLM, f"{IFEO_ROOT}\\{sub}\\PerfOptions", "CpuPriorityClass")
+                if isinstance(prio, int) and prio != 2:
+                    rules[sub.lower()] = prio
+    except OSError:
+        pass
+    return rules
+
+
+def ifeo_set_low_priority(exe: str, enable: bool) -> int:
+    """Applique ou retire une priorité CPU Basse + E/S Très basse persistante (IFEO PerfOptions),
+    et met à jour immédiatement les instances en cours. Retourne le nombre de PID modifiés."""
+    exe = _norm_exe(exe)
+    if not exe or exe in CRITICAL_EXES:
+        raise ValueError(f"Exécutable protégé ou invalide : {exe}")
+    perf_path = f"{IFEO_ROOT}\\{exe}\\PerfOptions"
+    if enable:
+        reg_set(HKLM, perf_path, "CpuPriorityClass", 1)  # 1 = IDLE_PRIORITY_CLASS
+        reg_set(HKLM, perf_path, "IoPriority", 0)        # 0 = Very Low I/O
+        target_nice = getattr(psutil, "IDLE_PRIORITY_CLASS", 64)
+    else:
+        reg_del(HKLM, perf_path, "CpuPriorityClass")
+        reg_del(HKLM, perf_path, "IoPriority")
+        if winreg is not None:
+            try:
+                with winreg.OpenKey(HKLM, f"{IFEO_ROOT}\\{exe}", 0, winreg.KEY_WRITE | _WOW64) as k:
+                    winreg.DeleteKey(k, "PerfOptions")
+            except OSError:
+                pass
+            try:
+                with winreg.OpenKey(HKLM, IFEO_ROOT, 0, winreg.KEY_WRITE | _WOW64) as k:
+                    winreg.DeleteKey(k, exe)
+            except OSError:
+                pass
+        target_nice = getattr(psutil, "NORMAL_PRIORITY_CLASS", 32)
+
+    changed = 0
+    me = os.getpid()
+    for p in psutil.process_iter(["pid", "name"]):
+        try:
+            if p.info["pid"] in (0, 4, me):
+                continue
+            if (p.info["name"] or "").lower() == exe:
+                p.nice(target_nice)
+                changed += 1
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+    return changed
+
+
+class CpuProcessTracker:
+    """Calcule la charge CPU par groupe de processus sans bloquer l'interface."""
+    def __init__(self):
+        self._cache = {}  # (pid, create_time) -> psutil.Process
+
+    def sample(self):
+        ncpu = psutil.cpu_count(logical=True) or 1
+        groups = defaultdict(lambda: {"pids": [], "threads": 0, "cpu": 0.0, "rss": 0})
+        alive = set()
+        total_procs = 0
+        total_threads = 0
+
+        for p in psutil.process_iter(["pid", "name", "create_time", "num_threads", "memory_info"]):
+            try:
+                pid = p.info["pid"]
+                if pid == 0:
+                    continue
+                ct = p.info["create_time"] or 0.0
+                key = (pid, ct)
+                alive.add(key)
+                proc = self._cache.get(key)
+                if proc is None:
+                    proc = psutil.Process(pid)
+                    proc.cpu_percent(None)  # amorce le compteur
+                    self._cache[key] = proc
+                    cpu_val = 0.0
+                else:
+                    cpu_val = proc.cpu_percent(None) / ncpu
+
+                name = p.info["name"] or "?"
+                nt = p.info["num_threads"] or 0
+                mi = p.info["memory_info"]
+                rss = mi.rss if mi else 0
+
+                g = groups[name]
+                g["pids"].append(pid)
+                g["threads"] += nt
+                g["cpu"] += cpu_val
+                g["rss"] += rss
+                total_procs += 1
+                total_threads += nt
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+
+        for k in list(self._cache):
+            if k not in alive:
+                del self._cache[k]
+        return groups, total_procs, total_threads
+
+
+# Tâches planifiées Windows en arrière-plan connues pour consommer CPU / créer des processus
+KNOWN_BG_TASKS = [
+    (r"\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser",
+     "Télémétrie de compatibilité (CompatTelRunner.exe)", "Optionnel",
+     "Analyse régulièrement vos programmes et disques : provoque souvent de gros pics CPU/disque."),
+    (r"\Microsoft\Windows\Application Experience\ProgramDataUpdater",
+     "Collecte télémétrie des programmes", "Optionnel",
+     "Envoie des statistiques sur les logiciels installés à Microsoft."),
+    (r"\Microsoft\Windows\Application Experience\StartupAppTask",
+     "Analyse des applications au démarrage", "Optionnel",
+     "Inventorie les programmes de démarrage pour la télémétrie Windows."),
+    (r"\Microsoft\Windows\Autochk\Proxy",
+     "Télémétrie vérification disque (Autochk)", "Optionnel",
+     "Collecte des données de diagnostic disque pour Microsoft."),
+    (r"\Microsoft\Windows\Customer Experience Improvement Program\Consolidator",
+     "Programme d'amélioration (CEIP Consolidator)", "Optionnel",
+     "Regroupe et envoie des rapports d'utilisation en arrière-plan."),
+    (r"\Microsoft\Windows\Customer Experience Improvement Program\UsbCeip",
+     "Statistiques périphériques USB (CEIP)", "Optionnel",
+     "Collecte des statistiques sur vos périphériques USB."),
+    (r"\Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector",
+     "Collecteur de diagnostic disque", "Optionnel",
+     "Analyse périodiquement les disques pour la télémétrie."),
+    (r"\Microsoft\Windows\Feedback\Siuf\DmClient",
+     "Demandes d'avis Windows (Feedback)", "Optionnel",
+     "Déclenche les notifications de demande d'avis Windows."),
+    (r"\Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload",
+     "Demandes d'avis Windows (scénarios)", "Optionnel",
+     "Télécharge des scénarios de sondage en arrière-plan."),
+    (r"\Microsoft\Windows\Maps\MapsToastTask",
+     "Notifications Cartes Windows", "Optionnel",
+     "Vérifie les notifications pour l'application Cartes."),
+    (r"\Microsoft\Windows\Maps\MapsUpdateTask",
+     "Mise à jour des cartes hors-ligne", "Optionnel",
+     "Télécharge des mises à jour de cartes en arrière-plan."),
+    (r"\Microsoft\Windows\Windows Error Reporting\QueueReporting",
+     "Envoi différé des rapports d'erreurs", "Optionnel",
+     "Envoie les rapports de plantage à Microsoft en arrière-plan."),
+    (r"\Microsoft\Windows\CloudExperienceHost\CreateObjectTask",
+     "Suggestions compte cloud Windows", "Optionnel",
+     "Prépare des écrans promotionnels liés au compte Microsoft."),
+    (r"\Microsoft\Windows\Diagnosis\Scheduled",
+     "Maintenance de diagnostic Windows", "Optionnel",
+     "Exécute des scripts de diagnostic automatiques en arrière-plan."),
+]
+
+
+def collect_bg_tasks():
+    """Liste les tâches planifiées en arrière-plan (Windows connues + tâches tiers à la racine)."""
+    rows = _ps_json(
+        "Get-ScheduledTask | Where-Object { $_.TaskPath -eq '\\' -or "
+        "$_.TaskPath -like '\\Microsoft\\Windows\\Application Experience\\*' -or "
+        "$_.TaskPath -like '\\Microsoft\\Windows\\Customer Experience Improvement Program\\*' -or "
+        "$_.TaskPath -like '\\Microsoft\\Windows\\Autochk\\*' -or "
+        "$_.TaskPath -like '\\Microsoft\\Windows\\DiskDiagnostic\\*' -or "
+        "$_.TaskPath -like '\\Microsoft\\Windows\\Feedback\\*' -or "
+        "$_.TaskPath -like '\\Microsoft\\Windows\\Maps\\*' -or "
+        "$_.TaskPath -like '\\Microsoft\\Windows\\Windows Error Reporting\\*' -or "
+        "$_.TaskPath -like '\\Microsoft\\Windows\\CloudExperienceHost\\*' -or "
+        "$_.TaskPath -like '\\Microsoft\\Windows\\Diagnosis\\*' } | "
+        "Select-Object TaskName,TaskPath,State | ConvertTo-Json -Compress", 60
+    )
+    known_map = {p.lower(): (label, hint_txt, desc) for p, label, hint_txt, desc in KNOWN_BG_TASKS}
+    out = []
+    for r in rows:
+        tname = r.get("TaskName") or ""
+        tpath = r.get("TaskPath") or "\\"
+        full = (tpath + tname).replace("\\\\", "\\")
+        if tname == TASK_NAME:  # ne pas toucher à RAM Optimizer lui-même
+            continue
+        state_val = r.get("State")
+        # PowerShell ConvertTo-Json peut renvoyer int (3=Ready, 4=Running, 1=Disabled) ou str
+        if isinstance(state_val, int):
+            enabled = state_val != 1
+        else:
+            enabled = str(state_val).lower() != "disabled"
+
+        info = known_map.get(full.lower())
+        if info:
+            label, h_txt, desc = info
+            cat = "Windows (télémétrie / fond)"
+        elif tpath == "\\":
+            low = tname.lower()
+            if any(w in low for w in ("defender", "security", "audio", "realtek")):
+                h_txt = "À garder"
+            else:
+                h_txt = "Optionnel"
+            label = tname
+            cat = "Tiers / Racine"
+            desc = "Tâche planifiée ajoutée par un logiciel tiers (mises à jour, lanceur, télémétrie)."
+        else:
+            continue
+        out.append(dict(full=full, name=label, cat=cat, enabled=enabled, hint=h_txt, desc=desc))
+    out.sort(key=lambda x: (not x["enabled"], x["hint"] != "Optionnel", x["name"].lower()))
+    return out
+
+
+def set_bg_task(full_path: str, enable: bool):
+    flag = "/Enable" if enable else "/Disable"
+    r = subprocess.run(["schtasks", "/Change", "/TN", full_path, flag],
+                       capture_output=True, text=True, encoding="oem", errors="replace", creationflags=_NOWIN)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout or "schtasks refusé").strip())
 
 
 # ---- services ---------------------------------------------------------------
@@ -445,7 +675,7 @@ def hint(e, profile="dev"):
 def approved_enabled(root, path, name):
     v = reg_get(root, path, name)
     if isinstance(v, (bytes, bytearray)) and v:
-        return v[0] % 2 == 0  # 02/06 = activé, 03/07 = désactivé (comme le Gestionnaire des tâches)
+        return v[0] % 2 == 0  # 02/06 = activé, 03/07 = désactivé
     return True
 
 
@@ -537,10 +767,6 @@ RISK = {"safe": "Sûr", "mod": "Modéré", "adv": "Avancé"}
 
 
 class Tweak:
-    # what/win/lose : explications en langage simple (c'est quoi / ce qu'on gagne / ce qu'on perd)
-    # rec : "u" = recommandé utilisateur, "d" = recommandé développeur ("ud" = les deux)
-    # regs : (racine, chemin, nom, valeur_appliquée, valeur_d'origine ou None = supprimer)
-    # svcs : (nom_du_service, mode_de_restauration)
     def __init__(self, tid, cat, name, what, win, lose, tag, risk="safe", rec="ud",
                  regs=(), svcs=(), cmd_on=None, cmd_off=None, detect=None,
                  reboot=False, explorer=False, only=""):
@@ -598,6 +824,52 @@ class Tweak:
                     svc_start(s)
         if self.cmd_off:
             run_checked(self.cmd_off)
+
+
+def build_cpu_tweaks():
+    """Réglages persistants dédiés au processeur et à la réduction du nombre de processus."""
+    ram_kb = max(0x04000000, int(psutil.virtual_memory().total // 1024) * 2)
+    CPU_PROC = "Processeur et réduction des processus (persistants)"
+    return [
+        Tweak("svchost_merge", CPU_PROC, "Regrouper les services Windows (réduit le nombre de processus)",
+              "Depuis Windows 10, Windows isole chaque service dans son propre processus svchost.exe dès que le PC "
+              "a plus de 3,5 Go de RAM, créant souvent 60 à 90 processus en arrière-plan.",
+              "Environ 30 à 55 processus en moins dès le démarrage de Windows, moins de surcharge système et un peu "
+              "plus de RAM libre (persiste après redémarrage même app fermée).",
+              "Si un service plante, il peut redémarrer les autres services du même groupe. Redémarrage nécessaire.",
+              "Processus", risk="safe", rec="ud", reboot=True,
+              regs=[(HKLM, r"SYSTEM\CurrentControlSet\Control", "SvcHostSplitThresholdInKB", ram_kb, 380000)],
+              detect=lambda: (reg_get(HKLM, r"SYSTEM\CurrentControlSet\Control", "SvcHostSplitThresholdInKB") or 0) > 380000),
+        Tweak("fg_priority", CPU_PROC, "Donner la priorité CPU aux applications au premier plan",
+              "Règle l'ordonnanceur processeur de Windows (Win32PrioritySeparation) pour accorder des cycles CPU plus "
+              "réactifs à la fenêtre que vous utilisez activement.",
+              "Moins de micro-saccades et meilleure réactivité quand d'autres programmes tournent en arrière-plan.",
+              "Les tâches lourdes minimisées avancent légèrement moins vite.",
+              "CPU", risk="safe", rec="ud",
+              regs=[(HKLM, r"SYSTEM\CurrentControlSet\Control\PriorityControl", "Win32PrioritySeparation", 0x26, 2)]),
+        Tweak("maint_off", CPU_PROC, "Désactiver la maintenance automatique de Windows",
+              "Windows lance chaque jour en arrière-plan des tâches de diagnostic, d'optimisation et de vérification "
+              "qui réveillent plusieurs processus et sollicitent le processeur.",
+              "Évite les pics CPU et disque imprévus lorsque vous utilisez votre PC.",
+              "Les tâches de maintenance planifiées ne tournent plus toutes seules.",
+              "CPU / Processus", risk="safe", rec="ud",
+              regs=[(HKLM, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance",
+                     "MaintenanceDisabled", 1, None)]),
+        Tweak("dps_off", CPU_PROC, "Désactiver le service de stratégie de diagnostic (DPS)",
+              "Le service DPS surveille en permanence les composants système pour tenter de détecter des pannes, "
+              "consommant régulièrement du temps processeur.",
+              "Un processus/service de fond actif en moins et moins de pics CPU.",
+              "Les assistants automatiques de résolution de problèmes Windows ne détectent plus les pannes seuls.",
+              "CPU / Processus", risk="mod", rec="d", svcs=[("DPS", "auto")]),
+        Tweak("power_throttle", CPU_PROC, "Désactiver le bridage énergétique du processeur (Power Throttling)",
+              "Windows réduit volontairement la fréquence CPU de certains processus jugés secondaires pour économiser "
+              "de l'énergie.",
+              "Le processeur garde toute sa réactivité sans bridage artificiel.",
+              "Consomme un peu plus de batterie sur un ordinateur portable.",
+              "CPU", risk="mod", rec="d",
+              regs=[(HKLM, r"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling",
+                     "PowerThrottlingOff", 1, None)]),
+    ]
 
 
 def _lastaccess_disabled():
@@ -910,7 +1182,7 @@ def clean_temp():
             for f in files:
                 fp = os.path.join(root, f)
                 try:
-                    if now - os.path.getmtime(fp) < 3600:  # fichiers récents : probablement utilisés
+                    if now - os.path.getmtime(fp) < 3600:
                         continue
                     size = os.path.getsize(fp)
                     os.remove(fp)
@@ -923,6 +1195,8 @@ def clean_temp():
                 except OSError:
                     pass
     return freed
+
+
 # ---- PowerShell -> JSON ---------------------------------------------------------
 def _ps_json(script, timeout=180):
     pre = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='SilentlyContinue'; "
@@ -944,7 +1218,6 @@ def _ps_json(script, timeout=180):
 
 
 # ---- applications préinstallées ---------------------------------------------------
-# (motif du nom de paquet, nom affiché, risque, explication)
 APP_CATALOG = [
     ("Microsoft.549981C3F5F10", "Cortana", "safe", "Ancien assistant vocal de Microsoft, abandonné."),
     ("Clipchamp.Clipchamp", "Clipchamp", "safe", "Éditeur vidéo de Microsoft, rarement utilisé."),
@@ -1032,7 +1305,6 @@ def remove_app(name):
 
 
 def restore_app(name, pfn):
-    """'restored' = réinstallée localement, 'store' = page du Microsoft Store ouverte, 'fail'."""
     q = name.replace("'", "''")
     rc, _o, _e = _ps("$p = Get-AppxPackage -AllUsers -Name '" + q + "'; if (-not $p) { exit 2 }; "
                      "$p | ForEach-Object { Add-AppxPackage -DisableDevelopmentMode -Register "
@@ -1159,7 +1431,7 @@ def summarize_events(events):
     bsods = [x["t"] for x in items if x["k"] == "bsod"]
     kept, last_unexp = [], None
     for x in items:
-        if x["k"] == "unexpected":  # 41 et 6008 décrivent le même arrêt ; un écran bleu en provoque aussi un
+        if x["k"] == "unexpected":
             if any(abs((x["t"] - b).total_seconds()) <= 900 for b in bsods):
                 continue
             if last_unexp and (x["t"] - last_unexp).total_seconds() <= 600:
@@ -1305,7 +1577,7 @@ CLEAN_ITEMS = [
 ]
 
 
-ADMIN_CLEAN_IDS = {"temp_win", "wu", "do", "wer", "dumps"}  # dossiers système : écriture réservée à l'administrateur
+ADMIN_CLEAN_IDS = {"temp_win", "wu", "do", "wer", "dumps"}
 
 
 class _RBINFO(ctypes.Structure):
@@ -1322,7 +1594,7 @@ def recycle_size():
 
 def recycle_empty():
     n = recycle_size()
-    ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 0x7)  # sans confirmation, sans bruit
+    ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 0x7)
     return n
 
 
@@ -1351,7 +1623,7 @@ def purge_dir(path, min_age=0, pattern=None):
             fp = os.path.join(root, f)
             try:
                 st = os.lstat(fp)
-                if min_age and now - st.st_mtime < min_age:  # récent : probablement utilisé
+                if min_age and now - st.st_mtime < min_age:
                     continue
                 try:
                     os.remove(fp)
@@ -1430,7 +1702,7 @@ def clean_item(item):
 
 # ---- historique de la RAM ---------------------------------------------------------------
 HIST_PATH = os.path.join(os.environ.get("APPDATA", "."), "RamOptimizer", "history.json")
-HIST_HOURS = 12  # une mesure par minute : [horodatage, % utilisé, Mo utilisés, plus gros processus, Mo]
+HIST_HOURS = 12
 
 
 def hist_prune(hist, now=None, hours=HIST_HOURS):
@@ -1495,6 +1767,7 @@ def gather_context(profile, svc_orig, removed_apps, with_events=True):
         groups = snapshot()
         ctx["groups"] = {n: g["rss"] for n, g in groups.items()}
         ctx["counts"] = {n: len(g["pids"]) for n, g in groups.items()}
+        ctx["total_procs"] = sum(len(g["pids"]) for g in groups.values())
     except Exception:
         pass
     for key, fn in (("startup", lambda: collect_startup(svc_orig, profile)), ("apps", list_apps),
@@ -1506,6 +1779,8 @@ def gather_context(profile, svc_orig, removed_apps, with_events=True):
     try:
         ctx["tweaks"] = [t.name for t in build_tweaks()
                          if t.visible(profile) and t.is_rec(profile) and t.state() is False]
+        ctx["cpu_tweaks"] = [t.name for t in build_cpu_tweaks()
+                             if t.visible(profile) and t.is_rec(profile) and t.state() is False]
     except Exception:
         pass
     try:
@@ -1569,6 +1844,14 @@ def build_recommendations(ctx, profile="dev"):
         add("info", f"{ram['pct']:.0f} % utilisée", "La mémoire est bien remplie",
             "Rien d'urgent, mais lancer une application lourde pourrait la saturer.", "free", size=10 ** 10)
 
+    n_procs = ctx.get("total_procs", 0)
+    cpu_tw = ctx.get("cpu_tweaks") or []
+    if n_procs >= 140 or cpu_tw:
+        add("info", f"{n_procs} processus actifs" if n_procs else "CPU & Processus",
+            f"{len(cpu_tw)} réglage(s) CPU / réduction de processus disponible(s)",
+            "Regroupez les services Windows (svchost.exe) et désactivez les tâches planifiées en arrière-plan "
+            "dans l'onglet Processus & CPU (persiste après redémarrage).", "tab:cpu", size=10 ** 7)
+
     groups, counts = ctx.get("groups") or {}, ctx.get("counts") or {}
     low = {n.lower(): v for n, v in groups.items()}
     lowc = {n.lower(): v for n, v in counts.items()}
@@ -1625,8 +1908,9 @@ def build_recommendations(ctx, profile="dev"):
         add("info", "", "Rien d'urgent", "Votre PC est en bonne forme.")
     return recs
 
+
 # ---- vérification du disque exécutée par l'application (sortie visible) ---------------------
-OEM = "oem"  # page de code de la console Windows (chkdsk y écrit)
+OEM = "oem"
 DENIED_MARKERS = ("accès refusé", "acces refuse", "access is denied", "privilèges suffisants",
                   "sufficient privileges", "accès est refusé")
 CHKDSK_CODES = {0: ("ok", "Aucune erreur détectée."),
@@ -1640,13 +1924,13 @@ DENIED_HELP = ("Windows refuse de lancer ou d'utiliser l'outil, même avec les d
                "• si le PC est géré par une entreprise ou a été « durci » par un script, une stratégie "
                "(AppLocker, restrictions logicielles) peut interdire l'outil.")
 
+
 def looks_denied(text):
     low = (text or "").lower()
     return any(m in low for m in DENIED_MARKERS)
 
 
 def stream_command(cmd, on_text, stdin_text=None, encoding=None, cwd=None):
-    """Exécute cmd, envoie sa sortie à on_text(str) au fil de l'eau, renvoie le code de sortie."""
     enc = encoding or OEM
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE if stdin_text else None, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, creationflags=_NOWIN, cwd=cwd)
@@ -1716,7 +2000,6 @@ def _tool_blocked(msg):
 
 
 def interpret_block(info, exe="chkdsk.exe"):
-    """Transforme les constats de diagnostic_tool_block en liste de (niveau, phrase)."""
     if not info:
         return [("warn", "Le diagnostic n'a pas pu s'exécuter (PowerShell indisponible ou lui aussi bloqué).")]
     out = []
@@ -1768,7 +2051,6 @@ def format_block_report(findings, exe="chkdsk.exe"):
 
 
 def run_disk_check(drive, on_text, fix=False):
-    """Analyse (chkdsk /scan, puis Repair-Volume en secours) ou réparation (chkdsk /f). Renvoie (niveau, message)."""
     cwd = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
     buf = []
 
@@ -1788,7 +2070,7 @@ def run_disk_check(drive, on_text, fix=False):
     try:
         code = stream_command(args, collect, stdin_text="O\nY\n" if fix else None, cwd=cwd)
         started = True
-    except OSError as ex:  # Windows refuse même de démarrer chkdsk.exe (stratégie, sécurité, permissions)
+    except OSError as ex:
         code, started = None, False
         collect(f"Impossible de lancer chkdsk : {ex}\n")
     denied = (not started) or looks_denied("".join(buf))
@@ -1840,6 +2122,407 @@ def pick_from_list(parent, title, items):
     ttk.Button(win, text="Valider", command=ok).pack(pady=(0, 10))
     parent.wait_window(win)
     return result[0] if result else None
+
+
+def write_text(widget, parts):
+    widget.config(state="normal")
+    widget.delete("1.0", "end")
+    for text, tag in parts:
+        if tag:
+            widget.insert("end", text, tag)
+        else:
+            widget.insert("end", text)
+    widget.config(state="disabled")
+
+
+def make_text(parent, height):
+    t = tk.Text(parent, height=height, wrap="word", relief="solid", borderwidth=1, padx=10, pady=6,
+                font=("Segoe UI", 9), state="disabled")
+    t.tag_configure("h", font=("Segoe UI", 9, "bold"))
+    t.tag_configure("ok", foreground="#1e8c50")
+    t.tag_configure("warn", foreground="#c27a00")
+    t.tag_configure("bad", foreground="#c0392b")
+    return t
+
+
+class CpuTab(ttk.Frame):
+    """Onglet Processus & Processeur : règles IFEO persistantes, réduction de processus et tâches planifiées."""
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.app = app
+        self.tracker = CpuProcessTracker()
+        self.proc_groups = {}
+        self.ifeo_rules = ifeo_get_rules()
+        self.cpu_tweaks = build_cpu_tweaks()
+        self.cpu_by_id = {t.id: t for t in self.cpu_tweaks}
+        self.tasks = []
+        self.tasks_loaded = False
+
+        # --- En-tête CPU + compteur de processus
+        top = ttk.Frame(self, padding=(10, 8, 10, 4))
+        top.pack(fill="x")
+        self.cpu_label = ttk.Label(top, font=("Segoe UI", 11, "bold"), text="CPU : …")
+        self.cpu_label.pack(anchor="w")
+        self.cpu_bar = ttk.Progressbar(top, maximum=100)
+        self.cpu_bar.pack(fill="x", pady=4)
+        self.cpu_detail = ttk.Label(top, foreground="#555555",
+                                    text="Les règles de priorité (IFEO), réglages système et tâches planifiées "
+                                         "désactivées persistent après redémarrage même lorsque l'app est fermée.")
+        self.cpu_detail.pack(anchor="w")
+
+        # --- Sous-onglets
+        sub = ttk.Notebook(self)
+        sub.pack(fill="both", expand=True, padx=10, pady=(4, 8))
+        self.sub_nb = sub
+
+        # 1) Processus & Priorités persistantes
+        p_tab = ttk.Frame(sub)
+        sub.add(p_tab, text="  Processus & Priorités persistantes  ")
+        p_bar = ttk.Frame(p_tab, padding=(6, 8, 6, 4))
+        p_bar.pack(fill="x")
+        ttk.Button(p_bar, text="Terminer maintenant", command=self.kill_proc).pack(side="left")
+        ttk.Button(p_bar, text="Priorité Basse (persistant)", command=lambda: self.set_ifeo(True)).pack(side="left", padx=6)
+        ttk.Button(p_bar, text="Priorité Normale (restaurer)", command=lambda: self.set_ifeo(False)).pack(side="left")
+        ttk.Button(p_bar, text="Ajouter un .exe…", command=self.add_exe_rule).pack(side="left", padx=6)
+
+        p_wrap = ttk.Frame(p_tab)
+        p_wrap.pack(fill="both", expand=True, padx=6)
+        cols = ("name", "count", "threads", "cpu", "ram", "prio")
+        self.proc_tree = ttk.Treeview(p_wrap, columns=cols, show="headings", selectmode="browse")
+        for c, t, w, a in (("name", "Processus", 260, "w"), ("count", "Instances", 75, "e"),
+                           ("threads", "Threads", 75, "e"), ("cpu", "CPU %", 80, "e"),
+                           ("ram", "RAM", 95, "e"), ("prio", "Règle Windows (persistante)", 230, "w")):
+            self.proc_tree.heading(c, text=t)
+            self.proc_tree.column(c, width=w, anchor=a)
+        sb1 = ttk.Scrollbar(p_wrap, orient="vertical", command=self.proc_tree.yview)
+        self.proc_tree.configure(yscrollcommand=sb1.set)
+        self.proc_tree.pack(side="left", fill="both", expand=True)
+        sb1.pack(side="right", fill="y")
+        self.proc_tree.tag_configure("low", foreground="#1e8c50")
+        self.proc_tree.tag_configure("offline", foreground="#777777")
+        ttk.Label(p_tab, padding=(6, 6), foreground="#666666", wraplength=860, justify="left",
+                  text="« Priorité Basse (persistant) » inscrit une règle dans le registre Windows (IFEO PerfOptions) : "
+                       "le processus est bridé immédiatement et redémarrera toujours en priorité CPU basse et E/S "
+                       "très basse, même après redémarrage du PC et sans RAM Optimizer lancé.").pack(fill="x")
+
+        # 2) Réglages Processeur & Réduction de processus
+        r_tab = ttk.Frame(sub)
+        sub.add(r_tab, text="  Réduction de processus & CPU  ")
+        r_bar = ttk.Frame(r_tab, padding=(6, 8, 6, 4))
+        r_bar.pack(fill="x")
+        ttk.Button(r_bar, text="Appliquer la sélection", command=lambda: self.run_cpu_tweaks("apply")).pack(side="left")
+        ttk.Button(r_bar, text="Restaurer la sélection", command=lambda: self.run_cpu_tweaks("revert")).pack(side="left", padx=6)
+        ttk.Button(r_bar, text="Sélectionner les recommandés ★", command=self.select_rec_cpu).pack(side="left")
+        ttk.Button(r_bar, text="Rafraîchir", command=self.rebuild_cpu_tweaks).pack(side="left", padx=6)
+
+        r_wrap = ttk.Frame(r_tab)
+        r_wrap.pack(fill="both", expand=True, padx=6)
+        self.cpu_tree = ttk.Treeview(r_wrap, columns=("risk", "gain", "state"), selectmode="extended", height=8)
+        self.cpu_tree.heading("#0", text="Réglage système persistant  (★ = recommandé)")
+        self.cpu_tree.heading("risk", text="Risque")
+        self.cpu_tree.heading("gain", text="Gain")
+        self.cpu_tree.heading("state", text="État")
+        self.cpu_tree.column("#0", width=500)
+        self.cpu_tree.column("risk", width=70, anchor="center")
+        self.cpu_tree.column("gain", width=110, anchor="center")
+        self.cpu_tree.column("state", width=110, anchor="center")
+        sb2 = ttk.Scrollbar(r_wrap, orient="vertical", command=self.cpu_tree.yview)
+        self.cpu_tree.configure(yscrollcommand=sb2.set)
+        self.cpu_tree.pack(side="left", fill="both", expand=True)
+        sb2.pack(side="right", fill="y")
+        self.cpu_tree.tag_configure("on", foreground="#1e8c50")
+        self.cpu_tree.bind("<<TreeviewSelect>>", self.on_cpu_tweak_select)
+
+        self.cpu_desc = make_text(r_tab, 6)
+        self.cpu_desc.pack(fill="x", padx=6, pady=6)
+        write_text(self.cpu_desc, [("Sélectionnez un réglage pour voir son effet. ", "h"),
+                                   ("Tous ces réglages sont écrits dans Windows et restent actifs après redémarrage "
+                                    "même si l'application est fermée.", "")])
+
+        # 3) Tâches planifiées en arrière-plan
+        t_tab = ttk.Frame(sub)
+        sub.add(t_tab, text="  Tâches planifiées (arrière-plan)  ")
+        t_bar = ttk.Frame(t_tab, padding=(6, 8, 6, 4))
+        t_bar.pack(fill="x")
+        ttk.Button(t_bar, text="Désactiver la sélection", command=lambda: self.toggle_tasks(False)).pack(side="left")
+        ttk.Button(t_bar, text="Réactiver la sélection", command=lambda: self.toggle_tasks(True)).pack(side="left", padx=6)
+        ttk.Button(t_bar, text="Sélectionner les optionnelles", command=self.select_opt_tasks).pack(side="left")
+        ttk.Button(t_bar, text="Rafraîchir", command=self.refresh_tasks).pack(side="left", padx=6)
+
+        t_wrap = ttk.Frame(t_tab)
+        t_wrap.pack(fill="both", expand=True, padx=6)
+        self.task_tree = ttk.Treeview(t_wrap, columns=("name", "cat", "state", "hint", "path"),
+                                      show="headings", selectmode="extended")
+        for c, t, w, a in (("name", "Tâche planifiée", 250, "w"), ("cat", "Catégorie", 150, "w"),
+                           ("state", "État", 80, "center"), ("hint", "Conseil", 95, "center"),
+                           ("path", "Chemin Windows", 280, "w")):
+            self.task_tree.heading(c, text=t)
+            self.task_tree.column(c, width=w, anchor=a)
+        sb3 = ttk.Scrollbar(t_wrap, orient="vertical", command=self.task_tree.yview)
+        self.task_tree.configure(yscrollcommand=sb3.set)
+        self.task_tree.pack(side="left", fill="both", expand=True)
+        sb3.pack(side="right", fill="y")
+        self.task_tree.tag_configure("off", foreground="#888888")
+        self.task_desc = make_text(t_tab, 4)
+        self.task_desc.pack(fill="x", padx=6, pady=6)
+        write_text(self.task_desc, [("Ces tâches réveillent régulièrement des processus invisibles (télémétrie, "
+                                     "mises à jour silencieuses). ", "h"),
+                                    ("Les désactiver reste effectif après redémarrage même app fermée, et peut être "
+                                     "annulé à tout moment.", "")])
+        self.task_tree.bind("<<TreeviewSelect>>", self.on_task_select)
+
+        sub.bind("<<NotebookTabChanged>>", self.on_sub_tab)
+        self.rebuild_cpu_tweaks()
+        psutil.cpu_percent(None)  # amorce mesure CPU globale
+
+    def on_show(self):
+        self.ifeo_rules = ifeo_get_rules()
+        self.rebuild_cpu_tweaks()
+        self.update_live()
+
+    def on_sub_tab(self, _=None):
+        if self.sub_nb.index("current") == 2 and not self.tasks_loaded:
+            self.refresh_tasks()
+
+    def update_live(self):
+        """Appelé périodiquement par App.refresh() quand la fenêtre est visible."""
+        cpu_pct = psutil.cpu_percent(None)
+        self.cpu_bar["value"] = cpu_pct
+        freq = psutil.cpu_freq()
+        freq_txt = f" · {freq.current / 1000:.2f} GHz" if freq and freq.current else ""
+        phys = psutil.cpu_count(logical=False) or "?"
+        logi = psutil.cpu_count(logical=True) or "?"
+        groups, n_procs, n_threads = self.tracker.sample()
+        self.proc_groups = groups
+        self.cpu_label.config(
+            text=f"CPU : {cpu_pct:.0f} % ({phys} cœurs / {logi} threads{freq_txt})   |   "
+                 f"Processus actifs : {n_procs}   |   Threads : {n_threads}"
+        )
+
+        # Mise à jour de la table des processus uniquement si le sous-onglet 0 est affiché
+        if self.sub_nb.index("current") == 0:
+            sel = self.proc_tree.selection()
+            sel_name = self.proc_tree.item(sel[0])["values"][0] if sel else None
+            self.proc_tree.delete(*self.proc_tree.get_children())
+
+            rows = []
+            seen_lower = set()
+            for name, g in groups.items():
+                low = name.lower()
+                seen_lower.add(low)
+                prio_code = self.ifeo_rules.get(low)
+                prio_txt = IFEO_PRIO_LABELS.get(prio_code, "Normale (défaut)") if prio_code else "Normale (défaut)"
+                tag = ("low",) if prio_code == 1 else ()
+                rows.append((g["cpu"], g["rss"], name, len(g["pids"]), g["threads"], prio_txt, tag))
+
+            # Afficher aussi les règles IFEO actives dont l'application est actuellement fermée
+            for exe_low, prio_code in sorted(self.ifeo_rules.items()):
+                if exe_low not in seen_lower:
+                    prio_txt = IFEO_PRIO_LABELS.get(prio_code, f"Code {prio_code}")
+                    rows.append((-1.0, 0, exe_low, 0, 0, prio_txt + " (arrêté)", ("offline",)))
+
+            rows.sort(key=lambda r: (-r[0], -r[1], r[2].lower()))
+            for cpu_v, rss_v, name, cnt, thr, prio_txt, tag in rows[:60]:
+                cpu_str = f"{cpu_v:.1f} %" if cpu_v >= 0 else "—"
+                ram_str = fmt(rss_v) if cnt > 0 else "—"
+                iid = self.proc_tree.insert("", "end", tags=tag,
+                                            values=(name, cnt, thr if cnt > 0 else "—", cpu_str, ram_str, prio_txt))
+                if name == sel_name:
+                    self.proc_tree.selection_set(iid)
+
+    # -- Actions processus & IFEO
+    def _selected_proc_name(self):
+        sel = self.proc_tree.selection()
+        if not sel:
+            return None
+        return str(self.proc_tree.item(sel[0])["values"][0])
+
+    def kill_proc(self):
+        name = self._selected_proc_name()
+        if not name:
+            return
+        if name.lower() in CRITICAL_EXES:
+            messagebox.showwarning("Refusé", f"« {name} » est un processus système protégé.")
+            return
+        g = self.proc_groups.get(name)
+        if not g or not g["pids"]:
+            messagebox.showinfo("Info", f"Aucune instance active de « {name} ».")
+            return
+        if os.getpid() in g["pids"]:
+            messagebox.showwarning("Refusé", "Impossible de terminer RAM Optimizer lui-même.")
+            return
+        if not messagebox.askyesno("Confirmer",
+                                   f"Terminer immédiatement {len(g['pids'])} processus « {name} » ?\n"
+                                   "Les données non enregistrées seront perdues."):
+            return
+        killed = 0
+        for pid in g["pids"]:
+            try:
+                psutil.Process(pid).terminate()
+                killed += 1
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                pass
+        self.app.status.config(text=f"{killed} processus « {name} » terminé(s).")
+
+    def set_ifeo(self, low_prio: bool):
+        name = self._selected_proc_name()
+        if not name:
+            return
+        self._apply_ifeo_exe(name, low_prio)
+
+    def add_exe_rule(self):
+        txt = simpledialog.askstring(
+            "Règle persistante par exécutable",
+            "Nom du fichier exécutable à brider en priorité Basse au démarrage\n(exemple : chrome.exe, discord.exe) :",
+            parent=self)
+        if txt and txt.strip():
+            self._apply_ifeo_exe(txt.strip(), True)
+
+    def _apply_ifeo_exe(self, name: str, low_prio: bool):
+        exe = _norm_exe(name)
+        if exe in CRITICAL_EXES:
+            messagebox.showwarning("Refusé", f"« {exe} » est un composant Windows protégé : règle refusée.")
+            return
+        if not self.app.ensure_admin("Modifier les priorités persistantes Windows (IFEO)"):
+            return
+        try:
+            changed = ifeo_set_low_priority(exe, low_prio)
+        except Exception as ex:
+            messagebox.showerror("Erreur", str(ex))
+            return
+        self.ifeo_rules = ifeo_get_rules()
+        self.app.save()
+        self.update_live()
+        if low_prio:
+            msg = (f"Règle persistante activée pour « {exe} » ({changed} instance(s) bridée(s) immédiatement). "
+                   "Elle restera active après redémarrage même si l'application est fermée.")
+        else:
+            msg = f"Règle persistante supprimée pour « {exe} » ({changed} instance(s) restaurée(s) en priorité normale)."
+        self.app.status.config(text=msg)
+        messagebox.showinfo("Priorité persistante", msg)
+
+    # -- Réglages CPU & Réduction de processus
+    def rebuild_cpu_tweaks(self):
+        prof = self.app.profile
+        self.cpu_tree.delete(*self.cpu_tree.get_children())
+        for t in self.cpu_tweaks:
+            if not t.visible(prof):
+                continue
+            st = t.state()
+            txt, tag = (("✔ Appliqué", "on") if st else ("—", "")) if st is not None else ("N/A", "")
+            self.cpu_tree.insert("", "end", iid=t.id, text=t.name + ("   ★" if t.is_rec(prof) else ""),
+                                 values=(RISK[t.risk], t.tag, txt), tags=(tag,) if tag else ())
+
+    def on_cpu_tweak_select(self, _=None):
+        ids = [i for i in self.cpu_tree.selection() if i in self.cpu_by_id]
+        if len(ids) == 1:
+            t = self.cpu_by_id[ids[0]]
+            write_text(self.cpu_desc, [
+                (t.name + "   (risque : " + RISK[t.risk] + ")\n", "h"),
+                ("C'est quoi : ", "h"), (t.what + "\n", ""),
+                ("Ce que vous y gagnez : ", "h"), (t.win + "\n", ""),
+                ("Ce que vous perdez : ", "h"), (t.lose, ""),
+            ])
+
+    def select_rec_cpu(self):
+        prof = self.app.profile
+        self.cpu_tree.selection_set([t.id for t in self.cpu_tweaks
+                                     if t.visible(prof) and t.is_rec(prof) and t.state() is False])
+
+    def run_cpu_tweaks(self, action: str):
+        sel = [self.cpu_by_id[i] for i in self.cpu_tree.selection() if i in self.cpu_by_id]
+        if not sel:
+            return
+        if not self.app.ensure_admin("Modifier les réglages processeur et services système"):
+            return
+        apply_ = action == "apply"
+        msg = f"{'Appliquer' if apply_ else 'Restaurer'} {len(sel)} réglage(s) CPU / processus ?"
+        if not messagebox.askyesno("Confirmer", msg):
+            return
+
+        def job():
+            res = []
+            for t in sel:
+                try:
+                    (t.apply if apply_ else t.revert)()
+                    res.append((t, None))
+                except Exception as ex:
+                    res.append((t, str(ex)))
+            return res
+
+        def done(res):
+            self.rebuild_cpu_tweaks()
+            ok = [t for t, err in res if err is None]
+            bad = [(t, err) for t, err in res if err]
+            lines = [f"{len(ok)} réglage(s) {'appliqué(s)' if apply_ else 'restauré(s)'} (persistant après redémarrage)."]
+            if any(t.reboot for t in ok):
+                lines.append("Un redémarrage de Windows est nécessaire pour appliquer le regroupement des processus.")
+            if bad:
+                lines += ["Échecs :"] + [f"• {t.name} : {err}" for t, err in bad]
+            (messagebox.showwarning if bad else messagebox.showinfo)("Résultat", "\n".join(lines))
+            self.app.status.config(text=lines[0])
+
+        self.app.bg(job, done)
+
+    # -- Tâches planifiées en arrière-plan
+    def refresh_tasks(self):
+        self.tasks_loaded = True
+        self.app.status.config(text="Analyse des tâches planifiées en arrière-plan…")
+        self.app.bg(collect_bg_tasks, self.fill_tasks)
+
+    def fill_tasks(self, tasks):
+        self.tasks = tasks
+        self.task_tree.delete(*self.task_tree.get_children())
+        for i, t in enumerate(tasks):
+            self.task_tree.insert("", "end", iid=str(i), tags=() if t["enabled"] else ("off",),
+                                  values=(t["name"], t["cat"], "Activée" if t["enabled"] else "Désactivée",
+                                          t["hint"], t["full"]))
+        active_opt = sum(1 for t in tasks if t["enabled"] and t["hint"] == "Optionnel")
+        self.app.status.config(text=f"{len(tasks)} tâche(s) analysée(s), dont {active_opt} optionnelle(s) active(s).")
+
+    def on_task_select(self, _=None):
+        sel = self.task_tree.selection()
+        if len(sel) == 1:
+            t = self.tasks[int(sel[0])]
+            write_text(self.task_desc, [
+                (t["name"] + "\n", "h"),
+                ("Chemin : ", "h"), (t["full"] + "\n", ""),
+                ("Rôle : ", "h"), (t["desc"], ""),
+            ])
+
+    def select_opt_tasks(self):
+        self.task_tree.selection_set([str(i) for i, t in enumerate(self.tasks)
+                                      if t["enabled"] and t["hint"] == "Optionnel"])
+
+    def toggle_tasks(self, enable: bool):
+        sel = [self.tasks[int(i)] for i in self.task_tree.selection()]
+        if not sel:
+            return
+        if not self.app.ensure_admin("Activer ou désactiver des tâches planifiées Windows"):
+            return
+        if not enable and not messagebox.askyesno(
+                "Confirmer",
+                f"Désactiver {len(sel)} tâche(s) planifiée(s) ?\n"
+                "Elles ne se déclencheront plus en arrière-plan, même après redémarrage et app fermée."):
+            return
+
+        def job():
+            errs = []
+            for t in sel:
+                try:
+                    set_bg_task(t["full"], enable)
+                except Exception as ex:
+                    errs.append(f"• {t['name']} : {ex}")
+            return errs
+
+        def done(errs):
+            self.refresh_tasks()
+            if errs:
+                messagebox.showwarning("Résultat", "Certaines tâches nécessitent des droits SYSTEM :\n" + "\n".join(errs))
+            else:
+                self.app.status.config(text=f"{len(sel)} tâche(s) mise(s) à jour.")
+
+        self.app.bg(job, done)
 
 
 class StartupTab(ttk.Frame):
@@ -2014,7 +2697,6 @@ class TweaksTab(ttk.Frame):
     def on_show(self):
         self.refresh()
 
-    # -- liste selon le profil
     def rebuild(self):
         prof = self.app.profile
         self.tree.delete(*self.tree.get_children())
@@ -2040,7 +2722,6 @@ class TweaksTab(ttk.Frame):
     def visible_tweaks(self):
         return [t for t in self.tweaks if t.visible(self.app.profile)]
 
-    # -- description en langage simple
     def hello(self):
         self.write([("Cliquez sur un tweak pour comprendre ce qu'il fait.\n", "h"),
                     ("Chaque fiche explique : c'est quoi, ce que vous y gagnez, ce que vous perdez. "
@@ -2081,7 +2762,6 @@ class TweaksTab(ttk.Frame):
         self.tree.selection_set(ids)
         self.run("apply")
 
-    # -- appliquer / restaurer
     def run(self, action):
         sel = [self.by_id[i] for i in self.tree.selection() if i in self.by_id]
         if not sel:
@@ -2133,7 +2813,6 @@ class TweaksTab(ttk.Frame):
         (messagebox.showwarning if bad else messagebox.showinfo)("Résultat", "\n".join(lines))
         self.app.status.config(text=lines[0])
 
-    # -- outils
     def t_restore(self):
         self.app.status.config(text="Création du point de restauration…")
         self.app.bg(create_restore_point, lambda ok: messagebox.showinfo(
@@ -2188,29 +2867,7 @@ class TweaksTab(ttk.Frame):
         self.app.bg(defender_list, listed)
 
     def t_explorer(self):
-        # Windows relance l'Explorateur tout seul avec le bon niveau de droits
         subprocess.run(["taskkill", "/f", "/im", "explorer.exe"], capture_output=True, creationflags=_NOWIN)
-
-
-def write_text(widget, parts):
-    widget.config(state="normal")
-    widget.delete("1.0", "end")
-    for text, tag in parts:
-        if tag:
-            widget.insert("end", text, tag)
-        else:
-            widget.insert("end", text)
-    widget.config(state="disabled")
-
-
-def make_text(parent, height):
-    t = tk.Text(parent, height=height, wrap="word", relief="solid", borderwidth=1, padx=10, pady=6,
-                font=("Segoe UI", 9), state="disabled")
-    t.tag_configure("h", font=("Segoe UI", 9, "bold"))
-    t.tag_configure("ok", foreground="#1e8c50")
-    t.tag_configure("warn", foreground="#c27a00")
-    t.tag_configure("bad", foreground="#c0392b")
-    return t
 
 
 class AnalyzeTab(ttk.Frame):
@@ -2286,7 +2943,7 @@ class AnalyzeTab(ttk.Frame):
         labels = {"tab:startup": "Ouvrir l'onglet Démarrage", "tab:tweaks": "Ouvrir l'onglet Tweaks",
                   "tab:apps": "Ouvrir l'onglet Applications", "tab:cleanup": "Ouvrir le Nettoyage",
                   "tab:diag": "Ouvrir le Diagnostic", "tab:mem": "Ouvrir l'onglet Mémoire",
-                  "free": "Libérer la RAM maintenant"}
+                  "tab:cpu": "Ouvrir Processus & CPU", "free": "Libérer la RAM maintenant"}
         a = r["action"]
         self.act_btn.config(text=labels.get(a, "Ouvrir"), state="normal" if a else "disabled")
 
@@ -2299,6 +2956,8 @@ class AnalyzeTab(ttk.Frame):
             app.do_free()
         elif a == "tab:mem":
             app.goto(app.mem_tab)
+        elif a == "tab:cpu":
+            app.goto(app.cpu_tab)
         elif a == "tab:diag":
             app.goto(app.diag_tab)
         elif a == "tab:cleanup":
@@ -2460,7 +3119,7 @@ class AppsTab(ttk.Frame):
     def fill(self, installed):
         removed = self.app.removed_apps
         names = {a["name"] for a in installed}
-        for n in [n for n in removed if n in names]:  # réinstallée entre-temps (Store, mise à jour…)
+        for n in [n for n in removed if n in names]:
             removed.pop(n)
         items = list(installed)
         for n, info in removed.items():
@@ -2667,7 +3326,7 @@ class DiskCheckWindow(tk.Toplevel):
         t = self.text
         t.config(state="normal")
         for i, part in enumerate(txt.replace("\r\n", "\n").split("\r")):
-            if i > 0:  # retour chariot : la ligne de progression est réécrite
+            if i > 0:
                 t.delete("end-1c linestart", "end-1c")
             t.insert("end", part)
         t.see("end")
@@ -2796,7 +3455,6 @@ class DiagTab(ttk.Frame):
             self.elevated("mdsched.exe", "")
 
     def t_chkdsk(self):
-        # analyse en ligne : aucun redémarrage, ne répare rien ; exécutée par l'app (déjà administrateur)
         if self.app.ensure_admin("La vérification du disque"):
             DiskCheckWindow(self.app, f"Vérification du disque {SYS_DRIVE}", SYS_DRIVE)
 
@@ -2812,9 +3470,9 @@ class DiagTab(ttk.Frame):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("RAM Optimizer — stabilité d'abord")
-        self.geometry("940x700")
-        self.minsize(800, 560)
+        self.title("RAM & CPU Optimizer — stabilité d'abord")
+        self.geometry("980x720")
+        self.minsize(860, 580)
         self.cfg = load_settings()
         self.spare = set(self.cfg.get("spare", DEV_DEFAULT))
         self.last_auto = 0.0
@@ -2822,7 +3480,7 @@ class App(tk.Tk):
         self.q = queue.Queue()
         self.tray = None
         self.svc_orig = dict(self.cfg.get("svc_orig", {}))
-        self.profile = self.cfg.get("profile", "dev")  # "user" ou "dev"
+        self.profile = self.cfg.get("profile", "dev")
         self.removed_apps = dict(self.cfg.get("removed_apps", {}))
         self.hist = hist_load()
 
@@ -2835,7 +3493,7 @@ class App(tk.Tk):
             banner = tk.Frame(self, background="#fff3cd")
             banner.pack(fill="x")
             tk.Label(banner, background="#fff3cd", foreground="#664d03", anchor="w", wraplength=700, justify="left",
-                     text="Mode limité : tweaks système, services, SMART, réparation du disque… nécessitent "
+                     text="Mode limité : tweaks système, règles CPU persistantes, services, SMART… nécessitent "
                           "les droits administrateur.").pack(side="left", padx=10, pady=4)
             ttk.Button(banner, text="Relancer en administrateur", command=self.relaunch_admin
                        ).pack(side="right", padx=10, pady=3)
@@ -2852,7 +3510,7 @@ class App(tk.Tk):
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill="both", expand=True)
         mem = ttk.Frame(self.nb)
-        self.nb.add(mem, text="  Mémoire  ")
+        self.nb.add(mem, text=" Mémoire ")
         self.mem_tab = mem
 
         # --- jauge RAM
@@ -2895,6 +3553,7 @@ class App(tk.Tk):
             self.tree.column(c, width=w, anchor="w" if c == "name" else "e")
         self.tree.pack(fill="both", expand=True, padx=10, pady=(0, 6))
 
+        self.cpu_tab = CpuTab(self.nb, self)
         self.analyze_tab = AnalyzeTab(self.nb, self)
         self.history_tab = HistoryTab(self.nb, self)
         self.startup_tab = StartupTab(self.nb, self)
@@ -2902,11 +3561,11 @@ class App(tk.Tk):
         self.apps_tab = AppsTab(self.nb, self)
         self.cleanup_tab = CleanupTab(self.nb, self)
         self.diag_tab = DiagTab(self.nb, self)
-        for tab, title in ((self.analyze_tab, "Analyse"), (self.history_tab, "Historique"),
-                           (self.startup_tab, "Démarrage"), (self.tweaks_tab, "Tweaks"),
-                           (self.apps_tab, "Applications"), (self.cleanup_tab, "Nettoyage"),
-                           (self.diag_tab, "Diagnostic")):
-            self.nb.add(tab, text="  " + title + "  ")
+        for tab, title in ((self.cpu_tab, "Processus & CPU"), (self.analyze_tab, "Analyse"),
+                           (self.history_tab, "Historique"), (self.startup_tab, "Démarrage"),
+                           (self.tweaks_tab, "Tweaks"), (self.apps_tab, "Applications"),
+                           (self.cleanup_tab, "Nettoyage"), (self.diag_tab, "Diagnostic")):
+            self.nb.add(tab, text=" " + title + " ")
         self.nb.bind("<<NotebookTabChanged>>", self.on_tab)
 
         for v in (self.use_spare, self.auto, self.threshold):
@@ -2929,7 +3588,7 @@ class App(tk.Tk):
         self.detail.config(text=f"Disponible : {fmt(vm.available)}   |   Fichier d'échange : {fmt(sw.used)} / {fmt(sw.total)}")
 
         hidden = self.state() == "withdrawn"
-        if not hidden:  # inutile de dresser la liste si personne ne la regarde
+        if not hidden:
             self.groups = snapshot()
             top = sorted(self.groups.items(), key=lambda kv: kv[1]["rss"], reverse=True)[:30]
             sel = self.tree.selection()
@@ -2939,6 +3598,7 @@ class App(tk.Tk):
                 iid = self.tree.insert("", "end", values=(name, len(g["pids"]), fmt(g["rss"])))
                 if name == sel_name:
                     self.tree.selection_set(iid)
+            self.cpu_tab.update_live()
 
         if self.auto.get() and vm.percent >= self.thr() and time.time() - self.last_auto > 60:
             self.last_auto = time.time()
@@ -3004,7 +3664,6 @@ class App(tk.Tk):
         self.nb.select(widget)
 
     def ensure_admin(self, what):
-        """True si l'app est administrateur ; sinon propose de se relancer et renvoie False."""
         if is_admin():
             return True
         if messagebox.askyesno("Droits administrateur requis",
@@ -3026,14 +3685,14 @@ class App(tk.Tk):
 
     def on_profile(self, _=None):
         self.profile = "user" if self.prof_box.get() == "Utilisateur" else "dev"
-        self.use_spare.set(self.profile == "dev")  # un utilisateur n'a pas d'outils de dev à épargner
+        self.use_spare.set(self.profile == "dev")
         self.save()
+        self.cpu_tab.rebuild_cpu_tweaks()
         self.tweaks_tab.rebuild()
         self.startup_tab.loaded = False
         self.on_tab()
 
     def bg(self, fn, cb, on_err=None):
-        # exécute fn dans un thread ; cb(résultat) est rappelé dans le thread de l'interface
         def run():
             try:
                 r = fn()
@@ -3048,7 +3707,6 @@ class App(tk.Tk):
         threading.Thread(target=run, daemon=True).start()
 
     def sample(self):
-        # une mesure de RAM par minute pour l'onglet Historique
         def job():
             vm = psutil.virtual_memory()
             top = ("", 0)
@@ -3113,7 +3771,7 @@ class App(tk.Tk):
         self.tray = pystray.Icon("RamOptimizer", img, "RAM Optimizer", menu)
         self.tray.run_detached()
 
-    def poll_queue(self):  # les callbacks du tray passent par ici (thread-safe pour tkinter)
+    def poll_queue(self):
         try:
             while True:
                 cmd = self.q.get_nowait()
@@ -3133,7 +3791,7 @@ class App(tk.Tk):
 
     def on_close(self):
         if self.tray:
-            self.withdraw()  # reste actif en arrière-plan
+            self.withdraw()
         else:
             self.quit_app()
 
