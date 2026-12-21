@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Construction de l'exe
+build/
+dist/
+*.spec
+
+# Fichiers locaux
+settings.json
+*.log
+*.zip
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
