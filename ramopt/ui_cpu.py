@@ -145,7 +145,7 @@ class CpuTab(ttk.Frame):
         self.cpu_detail.pack(anchor="w")
 
         # --- Sous-onglets
-        sub = ttk.Notebook(self)
+        sub = ttk.Notebook(self, style="Inner.TNotebook")
         sub.pack(fill="both", expand=True, padx=10, pady=(4, 8))
         self.sub_nb = sub
 

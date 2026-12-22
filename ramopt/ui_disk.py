@@ -25,7 +25,7 @@ class DiskTab(ttk.Frame):
             ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=4)
         self.info = ttk.Label(self, text="Choisissez un lecteur.")
         self.info.pack(anchor="w", pady=4)
-        nb = self.nb = ttk.Notebook(self)
+        nb = self.nb = ttk.Notebook(self, style="Inner.TNotebook")
         nb.pack(fill="both", expand=True)
         self.trees = []
         for title in ("Plus gros fichiers", "Plus gros dossiers"):

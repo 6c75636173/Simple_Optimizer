@@ -9,7 +9,7 @@ Application Windows pour surveiller et régler votre PC, avec la stabilité comm
 - Gestion du démarrage et des applications
 - Tweaks Windows et nettoyage
 - Analyse de l'espace disque et optimisation des lecteurs (TRIM ou défragmentation)
-- Thème sombre ou clair
+- Interface au style iOS, en thème sombre ou clair (Pillow requis pour les boutons arrondis et les interrupteurs)
 
 ## Créer l'exécutable
 
