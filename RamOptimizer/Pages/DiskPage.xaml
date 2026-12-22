@@ -1,0 +1,45 @@
+<Page x:Class="RamOptimizer.Pages.DiskPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:local="using:RamOptimizer">
+    <Page.Resources>
+        <DataTemplate x:Key="ItemTemplate" x:DataType="local:DiskItem">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock Text="{x:Bind SizeText}" FontWeight="SemiBold"/>
+                <TextBlock Grid.Column="1" Text="{x:Bind Path}" TextTrimming="CharacterEllipsis"/>
+            </Grid>
+        </DataTemplate>
+    </Page.Resources>
+    <Grid Padding="32,8,32,24" RowSpacing="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Text="Disque" Style="{StaticResource TitleTextBlockStyle}"/>
+        <Border Grid.Row="1" Style="{StaticResource GlassCard}" Padding="16">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <ComboBox x:Name="Drives" Width="90"/>
+                <Button x:Name="ScanBtn" Content="Analyser l'espace" Style="{StaticResource AccentButtonStyle}" Click="Scan_Click"/>
+                <Button x:Name="OptBtn" Content="Optimiser le lecteur" Click="Optimize_Click"/>
+                <Button Content="Ouvrir l'emplacement" Click="Open_Click"/>
+                <Button Content="Envoyer à la corbeille" Click="Recycle_Click"/>
+                <ProgressRing x:Name="Busy" IsActive="False" Width="22" Height="22"/>
+            </StackPanel>
+        </Border>
+        <Border Grid.Row="2" Style="{StaticResource GlassCard}" Padding="8">
+            <Pivot x:Name="Tabs">
+                <PivotItem Header="Plus gros fichiers">
+                    <ListView x:Name="FilesList" SelectionMode="Extended" ItemTemplate="{StaticResource ItemTemplate}"/>
+                </PivotItem>
+                <PivotItem Header="Plus gros dossiers">
+                    <ListView x:Name="DirsList" SelectionMode="Extended" ItemTemplate="{StaticResource ItemTemplate}"/>
+                </PivotItem>
+            </Pivot>
+        </Border>
+        <StackPanel Grid.Row="3" Spacing="6">
+            <TextBlock x:Name="Status" Text="Choisissez un lecteur." Opacity="0.7"/>
+            <TextBox x:Name="Log" Height="90" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                     FontFamily="Consolas" Visibility="Collapsed"/>
+        </StackPanel>
+    </Grid>
+</Page>

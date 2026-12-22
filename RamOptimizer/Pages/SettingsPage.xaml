@@ -1,0 +1,33 @@
+<Page x:Class="RamOptimizer.Pages.SettingsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer>
+        <StackPanel Spacing="16" Padding="32,8,32,32" MaxWidth="760" HorizontalAlignment="Left">
+            <TextBlock Text="Paramètres" Style="{StaticResource TitleTextBlockStyle}"/>
+            <Border Style="{StaticResource GlassCard}">
+                <StackPanel Spacing="14">
+                    <TextBlock Text="Apparence" FontWeight="SemiBold"/>
+                    <ComboBox x:Name="ThemeBox" Header="Thème" Width="240" SelectionChanged="Appearance_Changed">
+                        <ComboBoxItem Content="Système" Tag="system"/>
+                        <ComboBoxItem Content="Clair" Tag="light"/>
+                        <ComboBoxItem Content="Sombre" Tag="dark"/>
+                    </ComboBox>
+                    <ComboBox x:Name="BackdropBox" Header="Matière de la fenêtre" Width="240" SelectionChanged="Appearance_Changed">
+                        <ComboBoxItem Content="Mica (discret)" Tag="mica"/>
+                        <ComboBoxItem Content="Acrylique (verre translucide)" Tag="acrylic"/>
+                    </ComboBox>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource GlassCard}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Démarrage" FontWeight="SemiBold"/>
+                    <ToggleSwitch x:Name="StartupSwitch" Header="Lancer au démarrage de Windows (droits administrateur)"
+                                  OnContent="Activé" OffContent="Désactivé" Toggled="Startup_Toggled"/>
+                    <TextBlock TextWrapping="Wrap" Opacity="0.7"
+                               Text="Placez d'abord l'application à son emplacement définitif, par exemple C:\Program Files\RamOptimizer. Si vous la déplacez, désactivez puis réactivez cette option."/>
+                    <TextBlock x:Name="StartupMsg" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

@@ -1,19 +1,7 @@
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-
-# Construction de l'exe
-build/
-dist/
-*.spec
-
-# Fichiers locaux
-settings.json
-*.log
+bin/
+obj/
+.vs/
+*.user
+*.suo
+publish/
 *.zip
-.vscode/
-.idea/
-Thumbs.db
-desktop.ini

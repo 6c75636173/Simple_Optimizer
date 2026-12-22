@@ -1,0 +1,39 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace RamOptimizer.Pages;
+
+public sealed partial class SettingsPage : Page
+{
+    bool _loading = true;
+
+    public SettingsPage()
+    {
+        InitializeComponent();
+        Select(ThemeBox, Settings.Current.Theme);
+        Select(BackdropBox, Settings.Current.Backdrop);
+        StartupSwitch.IsOn = Startup.Enabled();
+        _loading = false;
+    }
+
+    static void Select(ComboBox box, string tag) =>
+        box.SelectedItem = box.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == tag) ?? box.Items[0];
+
+    void Appearance_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        Settings.Current.Theme = (string)((ComboBoxItem)ThemeBox.SelectedItem).Tag;
+        Settings.Current.Backdrop = (string)((ComboBoxItem)BackdropBox.SelectedItem).Tag;
+        Settings.Current.Save();
+        App.Window.ApplyAppearance();
+    }
+
+    void Startup_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool want = StartupSwitch.IsOn;
+        if (Startup.Set(want)) { StartupMsg.Text = ""; return; }
+        StartupMsg.Text = "Impossible de modifier la tâche de démarrage.";
+        _loading = true; StartupSwitch.IsOn = !want; _loading = false;
+    }
+}

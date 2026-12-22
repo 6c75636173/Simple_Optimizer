@@ -1,51 +1,51 @@
-# RAM & CPU Optimizer
+# RAM Optimizer (version WinUI 3)
 
-Application Windows pour surveiller et régler votre PC, avec la stabilité comme priorité.
+Réécriture de RAM Optimizer en C# avec WinUI 3 : interface native de Windows 11, fenêtre translucide (Mica ou acrylique) et cartes arrondies inspirées du style « verre ».
 
-## Fonctionnalités
+## État d'avancement
 
-- Suivi et libération de la mémoire, gestion des processus et du processeur
-- Analyse, historique et diagnostic
-- Gestion du démarrage et des applications
-- Tweaks Windows et nettoyage
-- Analyse de l'espace disque et optimisation des lecteurs (TRIM ou défragmentation)
-- Interface au style iOS, en thème sombre ou clair (Pillow requis pour les boutons arrondis et les interrupteurs)
+| Fonction | État |
+|---|---|
+| Mémoire et processeur en direct, libération de la mémoire | Disponible |
+| Analyse de l'espace disque, corbeille, optimisation (TRIM ou défragmentation) | Disponible |
+| Thème clair, sombre ou système, choix Mica ou acrylique | Disponible |
+| Démarrage avec Windows (droits administrateur, au choix) | Disponible |
+| Processus, tweaks, nettoyage, démarrage, applications, diagnostic, historique | À porter depuis la version Python |
 
-## Créer l'exécutable
+## Prérequis
 
-1. Installez [Python 3](https://www.python.org/downloads/) en cochant « Add python.exe to PATH ».
-2. Double-cliquez sur `build.bat` (une connexion Internet est nécessaire).
-3. Récupérez `RamOptimizer.exe` dans le dossier `dist`.
+- Windows 10 (1809) ou Windows 11, 64 bits
+- [Visual Studio 2022](https://visualstudio.microsoft.com/) avec la charge de travail « Développement .NET Desktop », ou le [SDK .NET 8](https://dotnet.microsoft.com/download)
 
-L'exécutable fonctionne sans installation de Python. Il demande les droits administrateur à chaque lancement manuel.
+## Créer le programme
 
-## Lancer au démarrage de Windows
+1. Double-cliquez sur `build.bat` (une connexion Internet est nécessaire pour télécharger les composants).
+2. Récupérez le dossier `publish` indiqué à la fin : il contient `RamOptimizer.exe` et ses fichiers, qui doivent rester ensemble.
 
-1. Placez d'abord `RamOptimizer.exe` dans son emplacement définitif, de préférence `C:\Program Files\RamOptimizer\`.
-2. Ouvrez l'application et cochez « Lancer au démarrage de Windows ».
+Vous pouvez aussi ouvrir `RamOptimizer\RamOptimizer.csproj` dans Visual Studio et lancer le projet en x64.
 
-L'application crée alors une tâche planifiée : elle démarre à l'ouverture de votre session, avec les droits administrateur et sans fenêtre de confirmation. Décochez la case pour supprimer la tâche. Ce choix vous appartient : rien n'est activé par défaut.
+## En cas d'erreur `MSB4062` (Pri.Tasks.dll introuvable)
 
-Si vous déplacez l'exécutable, décochez puis recochez la case. Évitez un dossier comme Téléchargements : un autre programme pourrait y remplacer le fichier et obtenir ainsi les droits administrateur.
+Cette erreur signifie que les outils de génération de ressources de Windows App SDK manquent. Le projet les télécharge normalement par NuGet. Si l'erreur persiste, installez [Visual Studio 2022 Community](https://visualstudio.microsoft.com/) avec la charge de travail « Développement .NET Desktop », ouvrez `RamOptimizer\RamOptimizer.csproj`, choisissez la configuration Release et la plateforme x64, puis « Générer ».
 
-La case suppose que votre compte Windows est lui-même administrateur.
+## Lancer avec Windows
 
-## Lancer depuis le code source
+1. Copiez le contenu du dossier `publish` à son emplacement définitif, de préférence `C:\Program Files\RamOptimizer\`.
+2. Ouvrez l'application, puis Paramètres, et activez « Lancer au démarrage de Windows ».
 
-```
-python -m pip install -r requirements.txt
-python main.py
-```
+L'application crée une tâche planifiée qui démarre à l'ouverture de votre session, avec les droits administrateur et sans fenêtre de confirmation. Désactivez l'option pour la supprimer. Rien n'est activé par défaut.
+
+Évitez un dossier modifiable sans droits administrateur, comme Téléchargements : un autre programme pourrait y remplacer le fichier et obtenir ainsi les droits administrateur.
 
 ## Précautions
 
-- Créez un point de restauration avant d'appliquer des tweaks.
-- Vérifiez chaque élément avant de le supprimer. La corbeille doit être vidée pour libérer l'espace.
-- Un antivirus peut signaler à tort un exécutable créé avec PyInstaller. Ne l'autorisez que si vous l'avez construit vous-même à partir d'un code que vous connaissez.
-- Pour changer de thème, choisissez-le puis quittez complètement l'application avant de la relancer.
+- Le programme demande les droits administrateur à chaque lancement.
+- Vérifiez chaque élément avant de l'envoyer à la corbeille ; l'espace n'est libéré qu'une fois la corbeille vidée.
+- Un antivirus peut signaler à tort un programme que vous venez de construire. Ne l'autorisez que si vous connaissez son code.
 
 ## Structure
 
-- `main.py` : point d'entrée
-- `ramopt/` : modules de l'application (les fichiers `ui_*.py` contiennent l'interface)
-- `build.bat` : création de l'exécutable
+- `RamOptimizer/MainWindow.*` : fenêtre, navigation, thème et matière
+- `RamOptimizer/Pages/` : pages Mémoire, Disque et Paramètres
+- `RamOptimizer/Native.cs`, `DiskTools.cs`, `Startup.cs`, `Settings.cs` : logique
+- `RamOptimizer/Assets/` : logo et icône

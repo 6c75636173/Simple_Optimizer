@@ -1,0 +1,43 @@
+<Page x:Class="RamOptimizer.Pages.MemoryPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer>
+        <StackPanel Spacing="16" Padding="32,8,32,32">
+            <TextBlock Text="Mémoire et processeur" Style="{StaticResource TitleTextBlockStyle}"/>
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Border Style="{StaticResource GlassCard}">
+                    <StackPanel Spacing="10" HorizontalAlignment="Center">
+                        <Grid>
+                            <ProgressRing x:Name="RamRing" Width="150" Height="150" IsIndeterminate="False" Maximum="100"/>
+                            <TextBlock x:Name="RamPct" Text="–" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                        <TextBlock Text="Mémoire (RAM)" HorizontalAlignment="Center" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="RamDetail" HorizontalAlignment="Center" Opacity="0.7"/>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource GlassCard}">
+                    <StackPanel Spacing="10" HorizontalAlignment="Center">
+                        <Grid>
+                            <ProgressRing x:Name="CpuRing" Width="150" Height="150" IsIndeterminate="False" Maximum="100"/>
+                            <TextBlock x:Name="CpuPct" Text="–" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                        <TextBlock Text="Processeur" HorizontalAlignment="Center" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="CpuDetail" HorizontalAlignment="Center" Opacity="0.7"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+            <Border Style="{StaticResource GlassCard}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Libérer la mémoire" FontWeight="SemiBold"/>
+                    <TextBlock TextWrapping="Wrap" Opacity="0.7"
+                               Text="Réduit la mémoire retenue par les programmes ouverts. L'effet est temporaire : Windows recharge au besoin ce qui est utilisé."/>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Button x:Name="FreeBtn" Content="Libérer maintenant" Style="{StaticResource AccentButtonStyle}" Click="Free_Click"/>
+                        <TextBlock x:Name="FreeResult" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

@@ -1,14 +1,13 @@
 @echo off
-cd /d "%~dp0"
-python -m venv .venv || goto :error
-.venv\Scripts\python -m pip install -r requirements.txt pyinstaller || goto :error
-.venv\Scripts\python -m PyInstaller --noconfirm --clean --onefile --windowed --uac-admin --hidden-import pystray._win32 --name RamOptimizer main.py || goto :error
+cd /d "%~dp0RamOptimizer"
+dotnet publish RamOptimizer.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained || goto :error
 echo.
-echo Termine : dist\RamOptimizer.exe
+echo Termine. Le programme se trouve dans :
+echo   RamOptimizer\bin\x64\Release\net8.0-windows10.0.19041.0\win-x64\publish\RamOptimizer.exe
 pause
 exit /b 0
 :error
 echo.
-echo La construction a echoue. Lisez le message ci-dessus.
+echo La construction a echoue. Copiez le message d'erreur ci-dessus.
 pause
 exit /b 1
