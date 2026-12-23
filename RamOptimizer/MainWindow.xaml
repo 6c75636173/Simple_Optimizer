@@ -1,11 +1,13 @@
 <Window x:Class="RamOptimizer.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid>
+    <Grid x:Name="RootGrid" Background="{ThemeResource GlassBackdropTint}">
         <Grid.RowDefinitions>
             <RowDefinition Height="40"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
+        <Border x:Name="Fallback" Grid.RowSpan="2" Visibility="Collapsed"
+                Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"/>
         <Grid x:Name="AppTitleBar">
             <StackPanel Orientation="Horizontal" Spacing="10" Margin="14,0" VerticalAlignment="Center">
                 <Image Source="Assets/logo.png" Width="20" Height="20"/>
@@ -17,9 +19,16 @@
                         SelectionChanged="Nav_SelectionChanged">
             <NavigationView.MenuItems>
                 <NavigationViewItem Content="Mémoire" Tag="memory"><NavigationViewItem.Icon><FontIcon Glyph="&#xE9D9;"/></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="Processus" Tag="process"><NavigationViewItem.Icon><SymbolIcon Symbol="List"/></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="Température" Tag="temp"><NavigationViewItem.Icon><SymbolIcon Symbol="Important"/></NavigationViewItem.Icon></NavigationViewItem>
                 <NavigationViewItem Content="Disque" Tag="disk"><NavigationViewItem.Icon><FontIcon Glyph="&#xEDA2;"/></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="Nettoyage" Tag="cleanup"><NavigationViewItem.Icon><SymbolIcon Symbol="Delete"/></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="Démarrage" Tag="startup"><NavigationViewItem.Icon><SymbolIcon Symbol="Play"/></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="Tweaks" Tag="tweaks"><NavigationViewItem.Icon><SymbolIcon Symbol="Manage"/></NavigationViewItem.Icon></NavigationViewItem>
             </NavigationView.MenuItems>
             <Frame x:Name="PageFrame"/>
         </NavigationView>
+        <InfoBar x:Name="AlertBar" Grid.Row="1" IsOpen="False" IsClosable="True" VerticalAlignment="Top"
+                 HorizontalAlignment="Right" MaxWidth="620" Margin="0,8,24,0"/>
     </Grid>
 </Window>

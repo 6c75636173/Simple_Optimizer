@@ -1,0 +1,20 @@
+<Page x:Class="RamOptimizer.Pages.StartupPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer>
+        <StackPanel Spacing="12" Padding="32,8,32,32">
+            <TextBlock Text="Démarrage" Style="{StaticResource TitleTextBlockStyle}"/>
+            <Border Style="{StaticResource GlassCard}" Padding="16">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Content="Actualiser" Click="Refresh_Click"/>
+                    <Button Content="Désactiver les optionnels" Style="{StaticResource AccentButtonStyle}" Click="Optional_Click"/>
+                    <ProgressRing x:Name="Busy" IsActive="False" Width="22" Height="22"/>
+                </StackPanel>
+            </Border>
+            <TextBlock Text="Programmes et services lancés avec Windows. Désactiver une ligne ne désinstalle rien : vous pouvez la réactiver à tout moment."
+                       TextWrapping="Wrap" Opacity="0.7"/>
+            <InfoBar x:Name="Info" IsOpen="False" IsClosable="True"/>
+            <StackPanel x:Name="Host" Spacing="8"/>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

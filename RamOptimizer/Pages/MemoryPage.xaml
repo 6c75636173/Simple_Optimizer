@@ -38,6 +38,18 @@
                     </StackPanel>
                 </StackPanel>
             </Border>
+            <Border Style="{StaticResource GlassCard}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Libération automatique" FontWeight="SemiBold"/>
+                    <ToggleSwitch x:Name="AutoSwitch" OnContent="Activée" OffContent="Désactivée" Toggled="Auto_Toggled"/>
+                    <Slider x:Name="ThresholdSlider" Header="Libérer quand la mémoire utilisée dépasse" Minimum="50" Maximum="95"
+                            StepFrequency="5" TickFrequency="5" TickPlacement="Outside" MaxWidth="480" HorizontalAlignment="Left"
+                            ValueChanged="Threshold_Changed"/>
+                    <TextBlock x:Name="AutoLast" Opacity="0.7" TextWrapping="Wrap"/>
+                    <TextBlock TextWrapping="Wrap" Opacity="0.6"
+                               Text="Au plus une libération toutes les 2 minutes. Fonctionne tant que l'application est ouverte. Windows gère déjà bien la mémoire : gardez un seuil élevé (85 % ou plus)."/>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

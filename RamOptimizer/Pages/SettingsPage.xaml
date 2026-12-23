@@ -13,9 +13,11 @@
                         <ComboBoxItem Content="Sombre" Tag="dark"/>
                     </ComboBox>
                     <ComboBox x:Name="BackdropBox" Header="Matière de la fenêtre" Width="240" SelectionChanged="Appearance_Changed">
+                        <ComboBoxItem Content="Verre (acrylique)" Tag="acrylic"/>
                         <ComboBoxItem Content="Mica (discret)" Tag="mica"/>
-                        <ComboBoxItem Content="Acrylique (verre translucide)" Tag="acrylic"/>
+                        <ComboBoxItem Content="Opaque" Tag="none"/>
                     </ComboBox>
+                    <TextBlock x:Name="MaterialText" Opacity="0.7" TextWrapping="Wrap"/>
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource GlassCard}">

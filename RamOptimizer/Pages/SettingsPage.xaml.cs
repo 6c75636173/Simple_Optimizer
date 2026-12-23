@@ -13,6 +13,7 @@ public sealed partial class SettingsPage : Page
         Select(ThemeBox, Settings.Current.Theme);
         Select(BackdropBox, Settings.Current.Backdrop);
         StartupSwitch.IsOn = Startup.Enabled();
+        MaterialText.Text = "Matière active : " + MainWindow.ActiveMaterial;
         _loading = false;
     }
 
@@ -26,6 +27,7 @@ public sealed partial class SettingsPage : Page
         Settings.Current.Backdrop = (string)((ComboBoxItem)BackdropBox.SelectedItem).Tag;
         Settings.Current.Save();
         App.Window.ApplyAppearance();
+        MaterialText.Text = "Matière active : " + MainWindow.ActiveMaterial;
     }
 
     void Startup_Toggled(object sender, RoutedEventArgs e)

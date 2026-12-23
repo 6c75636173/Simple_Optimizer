@@ -6,13 +6,47 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls"/>
             </ResourceDictionary.MergedDictionaries>
-            <!-- Carte « verre » : fond translucide, fin liseré, grands arrondis -->
+
+            <!-- Verre : fond dégradé translucide, liseré lumineux en diagonale -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Dark">
+                    <LinearGradientBrush x:Key="GlassFill" StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#33FFFFFF" Offset="0"/><GradientStop Color="#0DFFFFFF" Offset="1"/>
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="GlassStroke" StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#80FFFFFF" Offset="0"/><GradientStop Color="#0FFFFFFF" Offset="0.45"/><GradientStop Color="#40FFFFFF" Offset="1"/>
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="GlassBackdropTint" StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#661E3A8A" Offset="0"/><GradientStop Color="#66581C87" Offset="1"/>
+                    </LinearGradientBrush>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <LinearGradientBrush x:Key="GlassFill" StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#CCFFFFFF" Offset="0"/><GradientStop Color="#66FFFFFF" Offset="1"/>
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="GlassStroke" StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#14000000" Offset="0.5"/><GradientStop Color="#99FFFFFF" Offset="1"/>
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="GlassBackdropTint" StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#55A5C8FF" Offset="0"/><GradientStop Color="#55F0C9FF" Offset="1"/>
+                    </LinearGradientBrush>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+
+            <!-- Le menu de navigation ne doit rien peindre : sinon il masque la matière de la fenêtre -->
+            <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent"/>
+            <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent"/>
+            <Thickness x:Key="NavigationViewContentGridBorderThickness">0</Thickness>
+            <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="Transparent"/>
+            <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent"/>
+            <SolidColorBrush x:Key="NavigationViewTopPaneBackground" Color="Transparent"/>
+
             <Style x:Key="GlassCard" TargetType="Border">
-                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
-                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
-                <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="CornerRadius" Value="16"/>
-                <Setter Property="Padding" Value="20"/>
+                <Setter Property="Background" Value="{ThemeResource GlassFill}"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource GlassStroke}"/>
+                <Setter Property="BorderThickness" Value="1.5"/>
+                <Setter Property="CornerRadius" Value="24"/>
+                <Setter Property="Padding" Value="22"/>
             </Style>
         </ResourceDictionary>
     </Application.Resources>

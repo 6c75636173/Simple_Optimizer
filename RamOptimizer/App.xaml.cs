@@ -12,5 +12,7 @@ public partial class App : Application
     {
         Window = new MainWindow();
         Window.Activate();
+        Sensors.Start();
+        AutoRam.Start();
     }
 }

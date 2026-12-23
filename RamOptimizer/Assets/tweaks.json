@@ -1,0 +1,2310 @@
+[
+{
+"id": "sysmain",
+"cat": "Libérer de la mémoire (RAM)",
+"name": "Désactiver SysMain (Superfetch)",
+"what": "SysMain devine quelles applications vous allez ouvrir et les charge d'avance en mémoire. C'était utile avec les anciens disques durs ; sur un SSD, c'est du travail inutile qui occupe de la RAM.",
+"win": "Plus de RAM libre et moins d'activité disque en arrière-plan.",
+"lose": "Sur un disque dur classique (HDD), vos applications s'ouvriront plus lentement.",
+"tag": "RAM",
+"risk": "mod",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "SysMain",
+"restore": "auto"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "wsearch",
+"cat": "Libérer de la mémoire (RAM)",
+"name": "Désactiver l'indexation de la recherche (Windows Search)",
+"what": "Windows parcourt en permanence vos fichiers pour construire un index, afin que la recherche du menu Démarrer soit rapide. Ce travail consomme de la RAM et du disque.",
+"win": "Moins de RAM et de disque utilisés en arrière-plan, surtout si vous avez beaucoup de fichiers.",
+"lose": "La recherche de fichiers (menu Démarrer, Explorateur) devient plus lente.",
+"tag": "RAM",
+"risk": "mod",
+"rec": "d",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "WSearch",
+"restore": "delayed-auto"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "bgapps",
+"cat": "Libérer de la mémoire (RAM)",
+"name": "Bloquer les applications en arrière-plan",
+"what": "Beaucoup d'applications du Microsoft Store (Météo, Cartes, Mail, Photos…) continuent de tourner en cachette même quand vous ne les utilisez pas.",
+"win": "Moins de processus invisibles : moins de RAM et de batterie consommées.",
+"lose": "Ces applications n'affichent plus de notifications tant que vous ne les ouvrez pas.",
+"tag": "RAM",
+"risk": "mod",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy",
+"name": "LetAppsRunInBackground",
+"on": 2,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "widgets",
+"cat": "Libérer de la mémoire (RAM)",
+"name": "Supprimer le panneau Widgets / Actualités",
+"what": "Le panneau météo et actualités de la barre des tâches charge un navigateur caché (WebView) qui reste en mémoire en permanence.",
+"win": "Libère de la RAM et supprime les processus msedgewebview2 associés.",
+"lose": "Plus de météo ni d'actualités en un clic dans la barre des tâches.",
+"tag": "RAM",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": true,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Dsh",
+"name": "AllowNewsAndInterests",
+"on": 0,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "copilot_off",
+"cat": "Libérer de la mémoire (RAM)",
+"name": "Désactiver Microsoft Copilot et son préchargement",
+"what": "Windows intègre Copilot à la barre des tâches et précharge des composants web en mémoire.",
+"win": "Moins de RAM utilisée en arrière-plan et suppression de l'icône Copilot.",
+"lose": "L'assistant Copilot intégré à Windows n'est plus accessible.",
+"tag": "RAM",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": true,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Policies\\Microsoft\\Windows\\WindowsCopilot",
+"name": "TurnOffWindowsCopilot",
+"on": 1,
+"off": null
+},
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot",
+"name": "TurnOffWindowsCopilot",
+"on": 1,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "gamedvr",
+"cat": "Libérer de la mémoire (RAM)",
+"name": "Désactiver l'enregistrement de jeu Xbox (Game DVR)",
+"what": "Windows peut enregistrer vos parties en arrière-plan pour pouvoir sauvegarder « les 30 dernières secondes » à la demande.",
+"win": "Moins de RAM et de GPU utilisés pendant le jeu.",
+"lose": "Le raccourci Win+G et la sauvegarde des derniers instants ne marchent plus (OBS, NVIDIA ShadowPlay et les autres outils continuent de fonctionner).",
+"tag": "RAM",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "System\\GameConfigStore",
+"name": "GameDVR_Enabled",
+"on": 0,
+"off": 1
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR",
+"name": "AppCaptureEnabled",
+"on": 0,
+"off": 1
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "svcmisc",
+"cat": "Libérer de la mémoire (RAM)",
+"name": "Arrêter 3 services inutiles (cartes hors-ligne, démo magasin, partage multimédia)",
+"what": "Trois petits services Windows que presque personne n'utilise : le téléchargement de cartes hors-ligne, le mode démonstration des magasins et le partage de vidéos/musiques sur le réseau.",
+"win": "Quelques processus en moins en arrière-plan.",
+"lose": "Plus de cartes hors-ligne ni de partage multimédia sur votre réseau local.",
+"tag": "RAM",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "MapsBroker",
+"restore": "delayed-auto"
+},
+{
+"name": "RetailDemo",
+"restore": "demand"
+},
+{
+"name": "WMPNetworkSvc",
+"restore": "demand"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "wer",
+"cat": "Libérer de la mémoire (RAM)",
+"name": "Désactiver l'envoi des rapports d'erreurs à Microsoft",
+"what": "Quand un programme plante, Windows prépare un rapport de plantage et l'envoie à Microsoft.",
+"win": "Un service et des envois en arrière-plan en moins.",
+"lose": "Microsoft ne reçoit plus vos rapports de plantage. Cela n'affecte pas le fonctionnement du PC.",
+"tag": "RAM",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting",
+"name": "Disabled",
+"on": 1,
+"off": null
+}
+],
+"svcs": [
+{
+"name": "WerSvc",
+"restore": "demand"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "edge",
+"cat": "Libérer de la mémoire (RAM)",
+"name": "Empêcher Edge de rester en mémoire",
+"what": "Même si vous utilisez un autre navigateur, Microsoft Edge se précharge au démarrage de Windows et reste actif en arrière-plan pour s'ouvrir plus vite.",
+"win": "Libère de la RAM (processus msedge.exe en moins) et allège un peu le démarrage de Windows.",
+"lose": "Edge met une à deux secondes de plus à s'ouvrir, et affiche « géré par votre organisation » dans ses paramètres (sans conséquence).",
+"tag": "RAM",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+"name": "StartupBoostEnabled",
+"on": 0,
+"off": null
+},
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+"name": "BackgroundModeEnabled",
+"on": 0,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "chrome_bg",
+"cat": "Libérer de la mémoire (RAM)",
+"name": "Empêcher Google Chrome de rester actif après fermeture",
+"what": "Par défaut, Chrome continue d'exécuter des extensions et processus en arrière-plan même lorsque toutes ses fenêtres sont fermées.",
+"win": "Libère toute la RAM occupée par Chrome dès que vous fermez le navigateur.",
+"lose": "Les notifications web Chrome n'arrivent plus quand le navigateur est fermé.",
+"tag": "RAM",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Google\\Chrome",
+"name": "BackgroundModeEnabled",
+"on": 0,
+"off": null
+},
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Google\\Chrome",
+"name": "StartupBoostEnabled",
+"on": 0,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "office_telemetry",
+"cat": "Libérer de la mémoire (RAM)",
+"name": "Désactiver la télémétrie en arrière-plan de Microsoft Office",
+"what": "Les applications Office (Word, Excel, Outlook) collectent et envoient régulièrement des journaux d'utilisation en arrière-plan.",
+"win": "Moins d'activité disque, réseau et mémoire liée à Office.",
+"lose": "Rien de visible dans Word ou Excel.",
+"tag": "RAM",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Policies\\Microsoft\\office\\16.0\\osm",
+"name": "Enablelogging",
+"on": 0,
+"off": null
+},
+{
+"hive": "HKCU",
+"key": "Software\\Policies\\Microsoft\\office\\16.0\\osm",
+"name": "EnableUpload",
+"on": 0,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "prefetch_boot",
+"cat": "Libérer de la mémoire (RAM)",
+"name": "Limiter Prefetch au démarrage uniquement",
+"what": "Windows met en cache sur le disque et en mémoire les traces de lancement de tous les programmes, ce qui est superflu avec un SSD rapide.",
+"win": "Allège la gestion mémoire du système sur SSD.",
+"lose": "Rien de perceptible sur SSD.",
+"tag": "RAM",
+"risk": "safe",
+"rec": "d",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management\\PrefetchParameters",
+"name": "EnablePrefetcher",
+"on": 2,
+"off": 3
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "clear_pagefile_off",
+"cat": "Libérer de la mémoire (RAM)",
+"name": "Ne pas vider le fichier d'échange à l'arrêt du PC",
+"what": "Si une stratégie de sécurité force l'effacement du fichier pagefile.sys à chaque arrêt, Windows met plusieurs minutes à s'éteindre.",
+"win": "Garantit un arrêt rapide du PC.",
+"lose": "Rien pour un usage domestique ou développement courant.",
+"tag": "Disque",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+"name": "ClearPageFileAtShutdown",
+"on": 0,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "storagesense_off",
+"cat": "Libérer de la mémoire (RAM)",
+"name": "Désactiver l'Assistant Stockage automatique",
+"what": "Windows analyse périodiquement vos disques en arrière-plan pour nettoyer automatiquement certains fichiers temporaires.",
+"win": "Évite les scans disque imprévus (vous gardez le contrôle via l'onglet Nettoyage).",
+"lose": "Le nettoyage automatique de la corbeille/temporaires par Windows ne se fait plus tout seul.",
+"tag": "Disque",
+"risk": "safe",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\StorageSense\\Parameters\\StoragePolicy",
+"name": "01",
+"on": 0,
+"off": 1
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "tcp_nodelay",
+"cat": "Réseau et latence",
+"name": "Réduire la latence réseau (désactiver l'algorithme de Nagle)",
+"what": "Par défaut, Windows regroupe plusieurs petits paquets TCP avant de les envoyer (TcpAckFrequency / TCPNoDelay), ajoutant jusqu'à 200 ms de délai.",
+"win": "Réduit le ping et améliore la réactivité dans les jeux en ligne, le SSH et les appels vidéo.",
+"lose": "Très légère augmentation du trafic d'acquittement réseau.",
+"tag": "Réseau",
+"risk": "safe",
+"rec": "d",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": true
+},
+{
+"id": "wpad_off",
+"cat": "Réseau et latence",
+"name": "Désactiver la détection automatique de proxy (WPAD)",
+"what": "À chaque connexion réseau, Windows cherche un serveur proxy automatique sur votre réseau local, ralentissant le premier chargement des sites.",
+"win": "Connexions web plus rapides et sollicitation réduite du service WinHttpAutoProxySvc.",
+"lose": "À garder activé uniquement si votre entreprise utilise un proxy automatique WPAD.",
+"tag": "Réseau",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings",
+"name": "AutoDetect",
+"on": 0,
+"off": 1
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "teredo_off",
+"cat": "Réseau et latence",
+"name": "Désactiver les tunnels IPv6 anciens (Teredo / ISATAP)",
+"what": "Windows maintient des interfaces virtuelles pour encapsuler de l'IPv6 dans de l'IPv4, inutiles sur les connexions modernes (et conserve l'IPv6 natif).",
+"win": "Simplifie la pile réseau et évite des requêtes de résolution inutiles.",
+"lose": "Certains anciens jeux Xbox/Microsoft utilisant Teredo pour le multijoueur peer-to-peer peuvent nécessiter sa réactivation.",
+"tag": "Réseau",
+"risk": "safe",
+"rec": "d",
+"only": "",
+"reboot": true,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters",
+"name": "DisabledComponents",
+"on": 1,
+"off": 0
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "telemetry",
+"cat": "Vie privée et télémétrie",
+"name": "Limiter la télémétrie (envoi de données à Microsoft)",
+"what": "Windows envoie régulièrement à Microsoft des informations sur la façon dont vous utilisez votre PC et sur les plantages rencontrés.",
+"win": "Moins de trafic réseau, de processus et de données qui quittent votre PC.",
+"lose": "Rien de visible.",
+"tag": "Vie privée",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+"name": "AllowTelemetry",
+"on": 0,
+"off": null
+}
+],
+"svcs": [
+{
+"name": "DiagTrack",
+"restore": "auto"
+},
+{
+"name": "dmwappushservice",
+"restore": "demand"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "copilot_recall_off",
+"cat": "Vie privée et télémétrie",
+"name": "Désactiver Windows Recall (captures d'écran IA)",
+"what": "La fonctionnalité Recall enregistre régulièrement des captures de votre écran pour permettre une recherche par IA, sollicitant CPU, NPU, RAM et disque.",
+"win": "Protège la confidentialité de votre écran et économise beaucoup de ressources.",
+"lose": "La recherche dans l'historique visuel Recall est désactivée.",
+"tag": "Vie privée / RAM",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Policies\\Microsoft\\Windows\\WindowsAI",
+"name": "DisableAIDataAnalysis",
+"on": 1,
+"off": null
+},
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+"name": "DisableAIDataAnalysis",
+"on": 1,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "ads",
+"cat": "Vie privée et télémétrie",
+"name": "Supprimer publicités et suggestions Windows",
+"what": "Windows affiche des « suggestions » : applications sponsorisées dans le menu Démarrer, astuces, offres, et réinstalle parfois des applis tout seul.",
+"win": "Un menu Démarrer propre et moins de téléchargements en arrière-plan.",
+"lose": "Rien de visible.",
+"tag": "Vie privée",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+"name": "SystemPaneSuggestionsEnabled",
+"on": 0,
+"off": 1
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+"name": "SubscribedContent-338387Enabled",
+"on": 0,
+"off": 1
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+"name": "SubscribedContent-338388Enabled",
+"on": 0,
+"off": 1
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+"name": "SubscribedContent-338389Enabled",
+"on": 0,
+"off": 1
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+"name": "SubscribedContent-310093Enabled",
+"on": 0,
+"off": 1
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+"name": "SubscribedContent-353694Enabled",
+"on": 0,
+"off": 1
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+"name": "SubscribedContent-353696Enabled",
+"on": 0,
+"off": 1
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+"name": "SilentInstalledAppsEnabled",
+"on": 0,
+"off": 1
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+"name": "SoftLandingEnabled",
+"on": 0,
+"off": 1
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+"name": "RotatingLockScreenOverlayEnabled",
+"on": 0,
+"off": 1
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+"name": "ContentDeliveryAllowed",
+"on": 0,
+"off": 1
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+"name": "Start_IrisRecommendations",
+"on": 0,
+"off": 1
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+"name": "ShowSyncProviderNotifications",
+"on": 0,
+"off": 1
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement",
+"name": "ScoobeSystemSettingEnabled",
+"on": 0,
+"off": 1
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "websearch",
+"cat": "Vie privée et télémétrie",
+"name": "Retirer la recherche Internet (Bing) du menu Démarrer",
+"what": "Quand vous tapez dans le menu Démarrer, Windows envoie aussi votre texte à Bing.",
+"win": "Une recherche plus rapide et plus privée, limitée à vos fichiers et applications.",
+"lose": "Les résultats Internet n'apparaissent plus dans le menu Démarrer.",
+"tag": "Vie privée",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": true,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Policies\\Microsoft\\Windows\\Explorer",
+"name": "DisableSearchBoxSuggestions",
+"on": 1,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "adid",
+"cat": "Vie privée et télémétrie",
+"name": "Désactiver l'identifiant publicitaire",
+"what": "Windows vous attribue un identifiant unique que les applications utilisent pour vous montrer des publicités ciblées.",
+"win": "Moins de pistage publicitaire.",
+"lose": "Les pubs dans les applications restent, mais sont moins personnalisées.",
+"tag": "Vie privée",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo",
+"name": "Enabled",
+"on": 0,
+"off": 1
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "activity",
+"cat": "Vie privée et télémétrie",
+"name": "Désactiver l'historique d'activité (Timeline)",
+"what": "Windows garde la trace des fichiers et applications que vous ouvrez, pour vous les faire retrouver sur d'autres appareils.",
+"win": "Moins de collecte de données et d'écritures sur le disque.",
+"lose": "Vous ne retrouvez plus votre activité passée sur vos autres appareils.",
+"tag": "Vie privée",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+"name": "EnableActivityFeed",
+"on": 0,
+"off": null
+},
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+"name": "PublishUserActivities",
+"on": 0,
+"off": null
+},
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+"name": "UploadUserActivities",
+"on": 0,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "clipboard_sync_off",
+"cat": "Vie privée et télémétrie",
+"name": "Désactiver l'historique et la synchronisation cloud du presse-papiers",
+"what": "Le service cbdhsvc garde en mémoire tout ce que vous copiez (texte, images) et peut l'envoyer sur les serveurs Microsoft.",
+"win": "Allège le service utilisateur du presse-papiers et évite l'envoi de vos copier-coller.",
+"lose": "Le raccourci Win+V n'affiche plus l'historique des éléments copiés.",
+"tag": "Vie privée / RAM",
+"risk": "safe",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+"name": "AllowCrossDeviceClipboard",
+"on": 0,
+"off": null
+},
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+"name": "AllowClipboardHistory",
+"on": 0,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "tracking",
+"cat": "Vie privée et télémétrie",
+"name": "Ne plus suivre les applications les plus utilisées",
+"what": "Windows compte quelles applications vous lancez pour remplir la liste « les plus utilisées ».",
+"win": "Moins de pistage local.",
+"lose": "La liste « Les plus utilisées » du menu Démarrer disparaît.",
+"tag": "Vie privée",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+"name": "Start_TrackProgs",
+"on": 0,
+"off": 1
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "inputpers",
+"cat": "Vie privée et télémétrie",
+"name": "Arrêter la collecte de ce que vous tapez et écrivez",
+"what": "Windows apprend de votre frappe et de votre écriture manuscrite pour améliorer ses suggestions.",
+"win": "Moins de données personnelles collectées.",
+"lose": "Les suggestions de mots s'améliorent moins avec le temps.",
+"tag": "Vie privée",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Input\\TIPC",
+"name": "Enabled",
+"on": 0,
+"off": 1
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\InputPersonalization",
+"name": "RestrictImplicitInkCollection",
+"on": 1,
+"off": 0
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\InputPersonalization",
+"name": "RestrictImplicitTextCollection",
+"on": 1,
+"off": 0
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "stats",
+"cat": "Vie privée et télémétrie",
+"name": "Quitter les programmes de statistiques d'usage (CEIP)",
+"what": "Programmes d'« amélioration de l'expérience » qui envoient à Microsoft des statistiques sur les logiciels installés et leur usage.",
+"win": "Moins de collecte et de tâches en arrière-plan.",
+"lose": "Rien de visible.",
+"tag": "Vie privée",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\SQMClient\\Windows",
+"name": "CEIPEnable",
+"on": 0,
+"off": null
+},
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows\\AppCompat",
+"name": "AITEnable",
+"on": 0,
+"off": null
+},
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows\\AppCompat",
+"name": "DisableInventory",
+"on": 1,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "feedback",
+"cat": "Vie privée et télémétrie",
+"name": "Désactiver les demandes d'avis de Windows",
+"what": "De temps en temps, Windows affiche une fenêtre pour vous demander votre avis.",
+"win": "Plus de fenêtres intempestives.",
+"lose": "Rien.",
+"tag": "Vie privée",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Siuf\\Rules",
+"name": "NumberOfSIUFInPeriod",
+"on": 0,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "speech",
+"cat": "Vie privée et télémétrie",
+"name": "Désactiver la reconnaissance vocale en ligne",
+"what": "La dictée vocale de Windows envoie votre voix aux serveurs de Microsoft pour la transcrire.",
+"win": "Votre voix n'est plus envoyée sur Internet.",
+"lose": "La dictée vocale en ligne (Win+H) ne fonctionne plus.",
+"tag": "Vie privée",
+"risk": "mod",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Speech_OneCore\\Settings\\OnlineSpeechPrivacy",
+"name": "HasAccepted",
+"on": 0,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "location",
+"cat": "Vie privée et télémétrie",
+"name": "Désactiver le service de localisation",
+"what": "Permet à Windows et aux applications de connaître votre position (Wi-Fi, GPS).",
+"win": "Plus de vie privée, et un service en moins.",
+"lose": "Météo, cartes et « Localiser mon appareil » ne trouvent plus votre position.",
+"tag": "Vie privée",
+"risk": "mod",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "lfsvc",
+"restore": "demand"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "find_my_device_off",
+"cat": "Vie privée et télémétrie",
+"name": "Désactiver « Localiser mon appareil »",
+"what": "Windows envoie périodiquement la position du PC à votre compte Microsoft.",
+"win": "Moins d'activité réseau en arrière-plan.",
+"lose": "Impossible de localiser ou verrouiller le PC à distance depuis votre compte Microsoft.",
+"tag": "Vie privée",
+"risk": "mod",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\FindMyDevice",
+"name": "AllowFindMyDevice",
+"on": 0,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "faststart",
+"cat": "Stabilité et disque",
+"name": "Désactiver le démarrage rapide",
+"what": "Quand vous cliquez sur « Arrêter », Windows ne s'éteint pas vraiment : il garde une partie de lui-même en mémoire pour redémarrer plus vite. Avec le temps, des erreurs et de la mémoire mal libérée s'accumulent.",
+"win": "Un vrai arrêt à chaque fois : le PC repart propre, avec toute la RAM libre et moins de bugs étranges.",
+"lose": "Le démarrage prend quelques secondes de plus.",
+"tag": "Stabilité",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": true,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power",
+"name": "HiberbootEnabled",
+"on": 0,
+"off": 1
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "noreboot",
+"cat": "Stabilité et disque",
+"name": "Empêcher Windows de redémarrer tout seul",
+"what": "Après une mise à jour, Windows peut redémarrer votre PC de lui-même, même quand vous travaillez.",
+"win": "Plus de travail perdu à cause d'un redémarrage surprise.",
+"lose": "C'est à vous de penser à redémarrer pour terminer les mises à jour.",
+"tag": "Stabilité",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
+"name": "NoAutoRebootWithLoggedOnUsers",
+"on": 1,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "maint_wake_off",
+"cat": "Stabilité et disque",
+"name": "Empêcher la maintenance Windows de réveiller le PC",
+"what": "Windows peut sortir votre ordinateur de veille la nuit pour exécuter ses tâches planifiées.",
+"win": "Plus de réveils intempestifs du PC en veille.",
+"lose": "La maintenance s'exécutera uniquement lorsque le PC est déjà allumé.",
+"tag": "Stabilité",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\Maintenance",
+"name": "WakeUp",
+"on": 0,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "disk_sleep_off",
+"cat": "Stabilité et disque",
+"name": "Empêcher la mise en veille des disques durs",
+"what": "Windows arrête la rotation des disques secondaires après 20 minutes d'inactivité, provoquant un gel de 2 à 5 secondes lors de leur réveil.",
+"win": "Accès immédiat à tous vos disques sans micro-blocages de l'Explorateur.",
+"lose": "Consommation légèrement supérieure si vous avez un disque dur mécanique secondaire.",
+"tag": "Disque",
+"risk": "safe",
+"rec": "d",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [],
+"cmdOn": [
+"cmd",
+"/c",
+"powercfg -change -disk-timeout-ac 0 && powercfg -change -disk-timeout-dc 0"
+],
+"cmdOff": [
+"cmd",
+"/c",
+"powercfg -change -disk-timeout-ac 20 && powercfg -change -disk-timeout-dc 10"
+],
+"special": true
+},
+{
+"id": "hibernate",
+"cat": "Stabilité et disque",
+"name": "Désactiver l'hibernation",
+"what": "L'hibernation éteint le PC en copiant tout ce qui est ouvert (applications, documents) dans un gros fichier sur le disque, hiberfil.sys. Au rallumage, vous retrouvez tout comme avant. Ce fichier prend environ 40 % de la taille de votre RAM.",
+"win": "Libère plusieurs Go d'espace disque (pas de la RAM, du stockage).",
+"lose": "Plus d'hibernation (la mise en veille normale continue de marcher) et le démarrage rapide est aussi désactivé. À éviter sur un portable si vous utilisez l'hibernation.",
+"tag": "Disque",
+"risk": "mod",
+"rec": "",
+"only": "",
+"reboot": true,
+"explorer": false,
+"regs": [],
+"svcs": [],
+"cmdOn": [
+"powercfg",
+"/h",
+"off"
+],
+"cmdOff": [
+"powercfg",
+"/h",
+"on"
+],
+"special": true
+},
+{
+"id": "drivers",
+"cat": "Stabilité et disque",
+"name": "Ne plus laisser Windows Update changer vos pilotes",
+"what": "Windows remplace parfois vos pilotes (carte graphique, Wi-Fi…) par une version générique ou plus récente qui peut causer des écrans noirs ou des plantages.",
+"win": "Moins de plantages après les mises à jour : vous gardez les pilotes qui fonctionnent.",
+"lose": "C'est à vous d'installer les nouveaux pilotes (site de NVIDIA, AMD ou du constructeur du PC).",
+"tag": "Stabilité",
+"risk": "mod",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate",
+"name": "ExcludeWUDriversInQualityUpdate",
+"on": 1,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "dopt",
+"cat": "Stabilité et disque",
+"name": "Arrêter le partage de mises à jour avec d'autres PC",
+"what": "Par défaut, Windows peut envoyer des morceaux de ses mises à jour à d'autres ordinateurs sur Internet, un peu comme le torrent.",
+"win": "Économise votre connexion Internet et du travail en arrière-plan.",
+"lose": "Rien de visible.",
+"tag": "Réseau",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization",
+"name": "DODownloadMode",
+"on": 0,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "lastaccess",
+"cat": "Stabilité et disque",
+"name": "Réduire les écritures inutiles sur le disque",
+"what": "Windows note la date de dernier accès de chaque fichier que vous ouvrez, ce qui provoque des écritures constantes sur le disque.",
+"win": "Moins d'usure du SSD et un disque un peu plus réactif.",
+"lose": "Rien de visible (l'Explorateur n'affiche plus la date de dernier accès).",
+"tag": "Disque",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [],
+"cmdOn": [
+"fsutil",
+"behavior",
+"set",
+"disablelastaccess",
+"1"
+],
+"cmdOff": [
+"fsutil",
+"behavior",
+"set",
+"disablelastaccess",
+"2"
+],
+"special": true
+},
+{
+"id": "ntfs_8dot3_off",
+"cat": "Stabilité et disque",
+"name": "Désactiver les noms de fichiers courts MS-DOS (8.3)",
+"what": "Pour compatibilité avec les programmes des années 1990, NTFS génère un second nom court pour chaque fichier créé.",
+"win": "Accélère nettement les opérations sur de grands dossiers (node_modules, dépôts Git, compilations).",
+"lose": "Seuls d'éventuels logiciels MS-DOS 16 bits très anciens pourraient être affectés.",
+"tag": "Disque",
+"risk": "safe",
+"rec": "d",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [],
+"cmdOn": [
+"fsutil",
+"behavior",
+"set",
+"disable8dot3",
+"1"
+],
+"cmdOff": [
+"fsutil",
+"behavior",
+"set",
+"disable8dot3",
+"0"
+],
+"special": true
+},
+{
+"id": "transparency",
+"cat": "Fluidité et interface",
+"name": "Désactiver la transparence",
+"what": "Les effets de verre dépoli (barre des tâches, menus) obligent Windows à recalculer l'image en permanence.",
+"win": "Moins de RAM et de GPU utilisés par le gestionnaire de fenêtres (dwm.exe), interface plus réactive.",
+"lose": "Menus et barre des tâches deviennent opaques : c'est le seul changement visible.",
+"tag": "RAM",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+"name": "EnableTransparency",
+"on": 0,
+"off": 1
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "animations",
+"cat": "Fluidité et interface",
+"name": "Réduire les animations des fenêtres",
+"what": "Les fenêtres s'animent quand elles s'ouvrent, se réduisent ou se ferment.",
+"win": "Une interface plus nerveuse, sans attente.",
+"lose": "C'est moins « joli » : les fenêtres apparaissent instantanément. Nécessite de redémarrer.",
+"tag": "Fluidité",
+"risk": "safe",
+"rec": "u",
+"only": "",
+"reboot": true,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Control Panel\\Desktop\\WindowMetrics",
+"name": "MinAnimate",
+"on": "0",
+"off": "1"
+},
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+"name": "TaskbarAnimations",
+"on": 0,
+"off": 1
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "menu_delay_zero",
+"cat": "Fluidité et interface",
+"name": "Accélérer l'ouverture des sous-menus (20 ms)",
+"what": "Windows attend volontairement 400 millisecondes avant d'afficher un sous-menu au survol de la souris.",
+"win": "Navigation beaucoup plus vive dans les menus contextuels et l'Explorateur.",
+"lose": "Rien.",
+"tag": "Fluidité",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Control Panel\\Desktop",
+"name": "MenuShowDelay",
+"on": "20",
+"off": "400"
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "lockscreen_blur_off",
+"cat": "Fluidité et interface",
+"name": "Désactiver l'effet de flou sur l'écran de connexion",
+"what": "L'effet acrylique floute l'image de fond à l'ouverture de session.",
+"win": "Affichage plus rapide du champ de mot de passe.",
+"lose": "L'arrière-plan de connexion reste net au lieu d'être flouté.",
+"tag": "Fluidité",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+"name": "DisableAcrylicBackgroundOnLogon",
+"on": 1,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "searchhl",
+"cat": "Fluidité et interface",
+"name": "Retirer les illustrations de la barre de recherche",
+"what": "La barre de recherche affiche des images et des événements du jour (« faits marquants ») téléchargés depuis Internet.",
+"win": "Moins de réseau et de travail pour la recherche.",
+"lose": "La barre de recherche redevient classique.",
+"tag": "Fluidité",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": true,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+"name": "IsDynamicSearchBoxEnabled",
+"on": 0,
+"off": 1
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "aeropeek",
+"cat": "Fluidité et interface",
+"name": "Désactiver l'aperçu au survol de la barre des tâches",
+"what": "Quand vous survolez une vignette dans la barre des tâches, Windows affiche la fenêtre en grand.",
+"win": "Un peu moins de travail pour le gestionnaire de fenêtres.",
+"lose": "Plus d'aperçu en grand au survol.",
+"tag": "Fluidité",
+"risk": "safe",
+"rec": "u",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\DWM",
+"name": "EnableAeroPeek",
+"on": 0,
+"off": 1
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "snap_assist_off",
+"cat": "Fluidité et interface",
+"name": "Désactiver les suggestions d'ancrage de fenêtres (Snap Assist)",
+"what": "Quand vous collez une fenêtre sur un côté de l'écran, Windows affiche toutes les autres fenêtres en miniature pour vous proposer de remplir l'autre moitié.",
+"win": "Moins de calculs graphiques lors du déplacement des fenêtres.",
+"lose": "Vous placez manuellement la seconde fenêtre.",
+"tag": "Fluidité",
+"risk": "safe",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+"name": "SnapAssist",
+"on": 0,
+"off": 1
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "startdelay",
+"cat": "Fluidité et interface",
+"name": "Supprimer le délai de lancement des applications au démarrage",
+"what": "Windows attend plusieurs secondes avant de lancer vos programmes de démarrage, pour ne pas ralentir l'ouverture de session.",
+"win": "Vos applications de démarrage s'ouvrent plus tôt.",
+"lose": "Si vous gardez beaucoup d'applications au démarrage, l'ouverture de session paraît plus chargée.",
+"tag": "Fluidité",
+"risk": "safe",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize",
+"name": "StartupDelayInMSec",
+"on": 0,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "fileext",
+"cat": "Confort et sécurité",
+"name": "Afficher les extensions de fichiers",
+"what": "Windows cache la fin des noms de fichiers (.pdf, .exe, .docx).",
+"win": "Vous voyez le vrai type de chaque fichier, ce qui protège des pièges du genre facture.pdf.exe.",
+"lose": "Rien.",
+"tag": "Sécurité",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": true,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+"name": "HideFileExt",
+"on": 0,
+"off": 1
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "hidden",
+"cat": "Confort et sécurité",
+"name": "Afficher les fichiers cachés",
+"what": "Certains dossiers et fichiers sont invisibles par défaut.",
+"win": "Vous voyez tout ce que contient votre disque.",
+"lose": "Vous pouvez supprimer un fichier important par erreur : à utiliser avec prudence.",
+"tag": "Confort",
+"risk": "mod",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": true,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+"name": "Hidden",
+"on": 1,
+"off": 2
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "longpaths",
+"cat": "Développeur",
+"name": "Autoriser les chemins de fichiers très longs",
+"what": "Windows refuse par défaut les chemins de plus de 260 caractères, fréquents avec node_modules.",
+"win": "Fini les erreurs « chemin trop long » dans les builds et les copies.",
+"lose": "Rien.",
+"tag": "Confort",
+"risk": "safe",
+"rec": "d",
+"only": "d",
+"reboot": true,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+"name": "LongPathsEnabled",
+"on": 1,
+"off": 0
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "svc_fax",
+"cat": "Services Windows optionnels",
+"name": "Désactiver le service de télécopie (Fax)",
+"what": "Service permettant d'envoyer et recevoir des fax via un modem.",
+"win": "Un service inutile en moins.",
+"lose": "Plus d'envoi de fax matériel.",
+"tag": "Services",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "Fax",
+"restore": "demand"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "svc_tapi",
+"cat": "Services Windows optionnels",
+"name": "Désactiver le service de téléphonie (TapiSrv)",
+"what": "Gère les anciens modems téléphoniques et lignes commutées.",
+"win": "Un service hérité en moins.",
+"lose": "Inutile sauf logiciel de téléphonie analogique spécifique.",
+"tag": "Services",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "TapiSrv",
+"restore": "demand"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "svc_remote_reg",
+"cat": "Services Windows optionnels",
+"name": "Désactiver le Registre à distance (RemoteRegistry)",
+"what": "Permet à un administrateur réseau de modifier le registre de ce PC à distance.",
+"win": "Renforce la sécurité et supprime un service.",
+"lose": "Rien sur un PC personnel.",
+"tag": "Sécurité",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "RemoteRegistry",
+"restore": "demand"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "svc_wpc",
+"cat": "Services Windows optionnels",
+"name": "Désactiver le Contrôle parental Windows (WpcMonSvc)",
+"what": "Surveille les limites de temps d'écran et restrictions familiales.",
+"win": "Un service de surveillance en moins.",
+"lose": "Le contrôle parental Microsoft Family ne s'applique plus sur ce PC.",
+"tag": "Services",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "WpcMonSvc",
+"restore": "demand"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "svc_smartcard",
+"cat": "Services Windows optionnels",
+"name": "Désactiver les services de carte à puce",
+"what": "Gère les lecteurs physiques de cartes à puce (badges d'entreprise, cartes bancaires).",
+"win": "Deux services en moins.",
+"lose": "À garder activé si vous utilisez un lecteur de carte à puce ou carte Vitale.",
+"tag": "Services",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "SCardSvr",
+"restore": "demand"
+},
+{
+"name": "ScDeviceEnum",
+"restore": "demand"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "svc_xbox",
+"cat": "Services Windows optionnels",
+"name": "Désactiver les 4 services Xbox (Live, sauvegardes, accessoires)",
+"what": "Services gérant la connexion au réseau Xbox Live, les sauvegardes cloud et manettes sans fil Xbox.",
+"win": "Quatre services en moins en arrière-plan.",
+"lose": "Les jeux Microsoft Store / Game Pass ne pourront plus se connecter à votre compte Xbox.",
+"tag": "Services",
+"risk": "safe",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "XblAuthManager",
+"restore": "demand"
+},
+{
+"name": "XblGameSave",
+"restore": "demand"
+},
+{
+"name": "XboxGipSvc",
+"restore": "demand"
+},
+{
+"name": "XboxNetApiSvc",
+"restore": "demand"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "svc_biometric",
+"cat": "Services Windows optionnels",
+"name": "Désactiver le service biométrique Windows (WbioSrvc)",
+"what": "Gère les lecteurs d'empreintes digitales et la reconnaissance faciale Windows Hello.",
+"win": "Un service et un processus en moins si votre PC n'a pas de capteur biométrique.",
+"lose": "Connexion par empreinte ou visage désactivée (le code PIN et le mot de passe fonctionnent toujours).",
+"tag": "Services",
+"risk": "mod",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "WbioSrvc",
+"restore": "demand"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "svc_pcasvc",
+"cat": "Services Windows optionnels",
+"name": "Désactiver l'Assistant Compatibilité des programmes (PcaSvc)",
+"what": "Surveille les anciens installeurs pour proposer un mode de compatibilité Windows XP/7.",
+"win": "Moins de surveillance d'exécution en arrière-plan.",
+"lose": "Les anciens programmes ne basculent plus automatiquement en mode compatibilité.",
+"tag": "Services",
+"risk": "mod",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "PcaSvc",
+"restore": "auto"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "spooler",
+"cat": "Services Windows optionnels",
+"name": "Désactiver le spouleur d'impression (Spooler)",
+"what": "Le service qui gère les imprimantes tourne en permanence, même si vous n'avez pas d'imprimante.",
+"win": "Un service en moins, et une porte souvent visée par des attaques fermée.",
+"lose": "Vous ne pouvez plus imprimer (ni « Imprimer en PDF ») tant que ce n'est pas restauré.",
+"tag": "Services",
+"risk": "adv",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "Spooler",
+"restore": "auto"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "classic_menu",
+"cat": "Fluidité et interface",
+"name": "Menu contextuel classique (Windows 11)",
+"what": "Rétablit le clic droit complet de Windows 10.",
+"win": "Un clic de moins pour accéder à toutes les options.",
+"lose": "Vous perdez le menu compact de Windows 11.",
+"tag": "Interface",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": true,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32",
+"name": "",
+"on": "",
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": [
+"reg",
+"delete",
+"HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}",
+"/f"
+],
+"special": false
+},
+{
+"id": "end_task",
+"cat": "Fluidité et interface",
+"name": "« Fin de tâche » dans la barre des tâches (Windows 11)",
+"what": "Ajoute l'option au clic droit d'une application.",
+"win": "Fermer une application bloquée sans le Gestionnaire.",
+"lose": "Le travail non enregistré est perdu si vous l'utilisez.",
+"tag": "Interface",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings",
+"name": "TaskbarEndTask",
+"on": 1,
+"off": 0
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "thispc",
+"cat": "Fluidité et interface",
+"name": "Ouvrir l'Explorateur sur « Ce PC »",
+"what": "Remplace la page d'accueil et ses fichiers récents.",
+"win": "Ouverture plus directe vers les disques.",
+"lose": "Plus de fichiers récents à l'ouverture.",
+"tag": "Interface",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": true,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+"name": "LaunchTo",
+"on": 1,
+"off": 2
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "taskview_off",
+"cat": "Fluidité et interface",
+"name": "Masquer le bouton Vue des tâches",
+"what": "Retire le bouton de la barre des tâches.",
+"win": "Barre des tâches allégée.",
+"lose": "Utilisez Win+Tab à la place.",
+"tag": "Interface",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+"name": "ShowTaskViewButton",
+"on": 0,
+"off": 1
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "wallpaper_q",
+"cat": "Fluidité et interface",
+"name": "Fond d'écran sans compression JPEG",
+"what": "Windows recompresse le fond d'écran par défaut.",
+"win": "Image plus nette.",
+"lose": "Fichier mis en cache un peu plus lourd. Réappliquez le fond ensuite.",
+"tag": "Visuel",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Control Panel\\Desktop",
+"name": "JPEGImportQuality",
+"on": 100,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "mouse_accel",
+"cat": "Jeu et souris",
+"name": "Désactiver l'accélération de la souris",
+"what": "Le curseur suit exactement le mouvement de la main.",
+"win": "Visée plus régulière dans les jeux.",
+"lose": "Sensation différente sur le bureau. Reconnexion nécessaire.",
+"tag": "Souris",
+"risk": "safe",
+"rec": "",
+"only": "",
+"reboot": true,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Control Panel\\Mouse",
+"name": "MouseSpeed",
+"on": "0",
+"off": "1"
+},
+{
+"hive": "HKCU",
+"key": "Control Panel\\Mouse",
+"name": "MouseThreshold1",
+"on": "0",
+"off": "6"
+},
+{
+"hive": "HKCU",
+"key": "Control Panel\\Mouse",
+"name": "MouseThreshold2",
+"on": "0",
+"off": "10"
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "game_mode",
+"cat": "Jeu et souris",
+"name": "Forcer le Mode Jeu",
+"what": "Windows donne la priorité au jeu au premier plan.",
+"win": "Moins d'interruptions pendant le jeu.",
+"lose": "Rarement, certains jeux ou logiciels de capture se comportent moins bien.",
+"tag": "Jeu",
+"risk": "safe",
+"rec": "u",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\GameBar",
+"name": "AutoGameModeEnabled",
+"on": 1,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "sticky_keys",
+"cat": "Jeu et souris",
+"name": "Désactiver le raccourci des touches rémanentes",
+"what": "5 appuis sur Maj ouvrent une fenêtre d'accessibilité.",
+"win": "Plus d'interruption en plein jeu.",
+"lose": "Le raccourci d'activation ne fonctionne plus. Reconnexion nécessaire.",
+"tag": "Clavier",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": true,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Control Panel\\Accessibility\\StickyKeys",
+"name": "Flags",
+"on": "506",
+"off": "510"
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "tailored",
+"cat": "Vie privée et télémétrie",
+"name": "Désactiver les expériences personnalisées",
+"what": "Microsoft adapte conseils et pubs à vos données de diagnostic.",
+"win": "Moins de profilage.",
+"lose": "Conseils moins ciblés.",
+"tag": "Vie privée",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKCU",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Privacy",
+"name": "TailoredExperiencesWithDiagnosticDataEnabled",
+"on": 0,
+"off": 1
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "edge_sidebar",
+"cat": "Vie privée et télémétrie",
+"name": "Désactiver la barre latérale d'Edge",
+"what": "Panneau avec Copilot et services web.",
+"win": "Edge plus léger.",
+"lose": "Edge affiche « géré par votre organisation ».",
+"tag": "Edge",
+"risk": "safe",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+"name": "HubsSidebarEnabled",
+"on": 0,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "llmnr_off",
+"cat": "Réseau et latence",
+"name": "Désactiver LLMNR",
+"what": "Ancienne résolution de noms sur le réseau local, exploitable par un attaquant.",
+"win": "Réseau public plus sûr.",
+"lose": "De vieux appareils peuvent ne plus être trouvés par leur nom.",
+"tag": "Sécurité",
+"risk": "mod",
+"rec": "",
+"only": "",
+"reboot": true,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient",
+"name": "EnableMulticast",
+"on": 0,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "autorun_off",
+"cat": "Confort et sécurité",
+"name": "Désactiver l'exécution automatique des clés USB",
+"what": "Empêche le lancement automatique depuis un support amovible.",
+"win": "Protection contre les clés piégées.",
+"lose": "Il faut ouvrir les supports à la main.",
+"tag": "Sécurité",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": true,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer",
+"name": "NoDriveTypeAutoRun",
+"on": 255,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "verbose_status",
+"cat": "Confort et sécurité",
+"name": "Messages détaillés au démarrage et à l'arrêt",
+"what": "Affiche l'étape en cours.",
+"win": "Aide à repérer ce qui ralentit.",
+"lose": "Écrans un peu plus bavards.",
+"tag": "Diagnostic",
+"risk": "safe",
+"rec": "d",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+"name": "VerboseStatus",
+"on": 1,
+"off": null
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "bsod_details",
+"cat": "Confort et sécurité",
+"name": "Détails techniques sur les écrans bleus",
+"what": "Affiche les paramètres du plantage.",
+"win": "Diagnostic plus facile.",
+"lose": "Écran bleu plus technique.",
+"tag": "Diagnostic",
+"risk": "safe",
+"rec": "d",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SYSTEM\\CurrentControlSet\\Control\\CrashControl",
+"name": "DisplayParameters",
+"on": 1,
+"off": 0
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "dev_mode",
+"cat": "Développeur",
+"name": "Activer le mode développeur",
+"what": "Autorise les liens symboliques sans admin et l'installation d'apps hors Store.",
+"win": "Outils de développement plus simples.",
+"lose": "Sécurité un peu réduite.",
+"tag": "Dev",
+"risk": "mod",
+"rec": "",
+"only": "d",
+"reboot": false,
+"explorer": false,
+"regs": [
+{
+"hive": "HKLM",
+"key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock",
+"name": "AllowDevelopmentWithoutDevLicense",
+"on": 1,
+"off": 0
+}
+],
+"svcs": [],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "svc_insider",
+"cat": "Services Windows optionnels",
+"name": "Désactiver le service Windows Insider",
+"what": "Sert uniquement aux versions de test de Windows.",
+"win": "Un service en moins.",
+"lose": "Impossible de rejoindre le programme Insider.",
+"tag": "Services",
+"risk": "safe",
+"rec": "ud",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "wisvc",
+"restore": "demand"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "svc_phone",
+"cat": "Services Windows optionnels",
+"name": "Désactiver le service téléphonique (PhoneSvc)",
+"what": "Gère la téléphonie sur l'appareil.",
+"win": "Un service en moins.",
+"lose": "Mobile connecté peut perdre les appels.",
+"tag": "Services",
+"risk": "mod",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "PhoneSvc",
+"restore": "demand"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+},
+{
+"id": "svc_pay",
+"cat": "Services Windows optionnels",
+"name": "Désactiver les services de paiement et NFC",
+"what": "Portefeuille Windows et paiements sans contact.",
+"win": "Deux services en moins.",
+"lose": "Paiement NFC indisponible.",
+"tag": "Services",
+"risk": "safe",
+"rec": "",
+"only": "",
+"reboot": false,
+"explorer": false,
+"regs": [],
+"svcs": [
+{
+"name": "SEMgrSvc",
+"restore": "demand"
+},
+{
+"name": "WalletService",
+"restore": "demand"
+}
+],
+"cmdOn": null,
+"cmdOff": null,
+"special": false
+}
+]

@@ -19,7 +19,8 @@ public static class Startup
     public static bool Set(bool on)
     {
         if (!on) return Run($"/Delete /TN {Task} /F") == 0;
-        string exe = Environment.ProcessPath ?? "";
+        // avec l'exe unique, c'est le lanceur (et non le programme extrait) qui doit démarrer avec Windows
+        string exe = Environment.GetEnvironmentVariable("RAMOPT_LAUNCHER") ?? Environment.ProcessPath ?? "";
         return Run($"/Create /TN {Task} /TR \"\\\"{exe}\\\"\" /SC ONLOGON /RL HIGHEST /DELAY 0000:15 /F") == 0;
     }
 }

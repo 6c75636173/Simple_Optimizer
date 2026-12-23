@@ -4,4 +4,7 @@ obj/
 *.user
 *.suo
 publish/
+build_tmp/
+dist/
+Launcher/payload.zip
 *.zip

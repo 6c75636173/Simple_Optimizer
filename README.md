@@ -6,23 +6,30 @@ Réécriture de RAM Optimizer en C# avec WinUI 3 : interface native de Windows 1
 
 | Fonction | État |
 |---|---|
-| Mémoire et processeur en direct, libération de la mémoire | Disponible |
+| Mémoire et processeur en direct, libération de la mémoire, libération automatique à un seuil choisi | Disponible |
+| Température et charge du processeur et de la carte graphique, courbes, alertes de surchauffe | Disponible |
+| Processus : tri, priorité, fin de tâche (processus système protégés) | Disponible |
 | Analyse de l'espace disque, corbeille, optimisation (TRIM ou défragmentation) | Disponible |
+| Nettoyage (temporaires, caches, corbeille, etc.) | Disponible |
+| Démarrage : programmes et services lancés avec Windows | Disponible |
+| 78 tweaks réversibles, profils Utilisateur et Développeur, point de restauration | Disponible |
 | Thème clair, sombre ou système, choix Mica ou acrylique | Disponible |
-| Démarrage avec Windows (droits administrateur, au choix) | Disponible |
-| Processus, tweaks, nettoyage, démarrage, applications, diagnostic, historique | À porter depuis la version Python |
+| Démarrage de l'application avec Windows (droits administrateur, au choix) | Disponible |
+| Applications, diagnostic, historique et analyse | À porter depuis la version Python |
 
 ## Prérequis
 
 - Windows 10 (1809) ou Windows 11, 64 bits
 - [Visual Studio 2022](https://visualstudio.microsoft.com/) avec la charge de travail « Développement .NET Desktop », ou le [SDK .NET 8](https://dotnet.microsoft.com/download)
 
-## Créer le programme
+## Créer le programme (un seul fichier)
 
 1. Double-cliquez sur `build.bat` (une connexion Internet est nécessaire pour télécharger les composants).
-2. Récupérez le dossier `publish` indiqué à la fin : il contient `RamOptimizer.exe` et ses fichiers, qui doivent rester ensemble.
+2. Récupérez `dist\RamOptimizer.exe` : c'est un fichier unique, à copier où vous voulez.
 
-Vous pouvez aussi ouvrir `RamOptimizer\RamOptimizer.csproj` dans Visual Studio et lancer le projet en x64.
+Au premier lancement, le programme se décompresse dans `%LOCALAPPDATA%\RamOptimizer\app` (quelques secondes), puis démarre normalement. Pour le supprimer complètement, supprimez `RamOptimizer.exe` et ce dossier, ainsi que `%APPDATA%\RamOptimizer`.
+
+Vous pouvez aussi ouvrir `RamOptimizer\RamOptimizer.csproj` dans Visual Studio pour développer, en x64.
 
 ## En cas d'erreur `MSB4062` (Pri.Tasks.dll introuvable)
 
@@ -30,12 +37,16 @@ Cette erreur signifie que les outils de génération de ressources de Windows Ap
 
 ## Lancer avec Windows
 
-1. Copiez le contenu du dossier `publish` à son emplacement définitif, de préférence `C:\Program Files\RamOptimizer\`.
+1. Copiez `RamOptimizer.exe` à son emplacement définitif, de préférence `C:\Program Files\RamOptimizer\`.
 2. Ouvrez l'application, puis Paramètres, et activez « Lancer au démarrage de Windows ».
 
 L'application crée une tâche planifiée qui démarre à l'ouverture de votre session, avec les droits administrateur et sans fenêtre de confirmation. Désactivez l'option pour la supprimer. Rien n'est activé par défaut.
 
 Évitez un dossier modifiable sans droits administrateur, comme Téléchargements : un autre programme pourrait y remplacer le fichier et obtenir ainsi les droits administrateur.
+
+## Températures
+
+Les températures sont lues avec [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), qui installe temporairement un pilote de lecture des capteurs. Sur certains PC, Windows ou l'antivirus bloque ce pilote : la page Température l'indique alors. Les alertes ne s'affichent que si la fenêtre de l'application est ouverte.
 
 ## Précautions
 
@@ -48,4 +59,5 @@ L'application crée une tâche planifiée qui démarre à l'ouverture de votre s
 - `RamOptimizer/MainWindow.*` : fenêtre, navigation, thème et matière
 - `RamOptimizer/Pages/` : pages Mémoire, Disque et Paramètres
 - `RamOptimizer/Native.cs`, `DiskTools.cs`, `Startup.cs`, `Settings.cs` : logique
-- `RamOptimizer/Assets/` : logo et icône
+- `RamOptimizer/Assets/` : logo, icône et liste des tweaks
+- `Launcher/` : lanceur qui produit l'exe unique

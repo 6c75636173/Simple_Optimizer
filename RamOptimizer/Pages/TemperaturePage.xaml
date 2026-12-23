@@ -1,0 +1,49 @@
+<Page x:Class="RamOptimizer.Pages.TemperaturePage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer>
+        <StackPanel Spacing="16" Padding="32,8,32,32">
+            <TextBlock Text="Température et charge" Style="{StaticResource TitleTextBlockStyle}"/>
+            <InfoBar x:Name="Problem" IsOpen="False" IsClosable="False" Severity="Warning"/>
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Border Style="{StaticResource GlassCard}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Processeur" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="CpuName" Opacity="0.6" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="CpuTemp" Text="–" FontSize="52" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="CpuState" FontWeight="SemiBold"/>
+                        <ProgressBar x:Name="CpuLoadBar" Maximum="100"/>
+                        <TextBlock x:Name="CpuDetail" Opacity="0.7"/>
+                        <Canvas x:Name="CpuChart" Height="80" SizeChanged="Chart_SizeChanged"/>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource GlassCard}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Carte graphique" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="GpuName" Opacity="0.6" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="GpuTemp" Text="–" FontSize="52" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="GpuState" FontWeight="SemiBold"/>
+                        <ProgressBar x:Name="GpuLoadBar" Maximum="100"/>
+                        <TextBlock x:Name="GpuDetail" Opacity="0.7"/>
+                        <Canvas x:Name="GpuChart" Height="80" SizeChanged="Chart_SizeChanged"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+            <Border Style="{StaticResource GlassCard}">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Alertes de surchauffe" FontWeight="SemiBold"/>
+                    <ToggleSwitch x:Name="AlertSwitch" Header="Me prévenir quand ça chauffe trop" OnContent="Activées" OffContent="Désactivées" Toggled="Alert_Toggled"/>
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                        <NumberBox x:Name="CpuLimit" Header="Seuil processeur (°C)" Minimum="60" Maximum="105" SmallChange="1"
+                                   SpinButtonPlacementMode="Inline" Width="190" ValueChanged="Limit_Changed"/>
+                        <NumberBox x:Name="GpuLimit" Header="Seuil carte graphique (°C)" Minimum="60" Maximum="105" SmallChange="1"
+                                   SpinButtonPlacementMode="Inline" Width="190" ValueChanged="Limit_Changed"/>
+                    </StackPanel>
+                    <TextBlock TextWrapping="Wrap" Opacity="0.7"
+                               Text="L'alerte apparaît dans la fenêtre, tant que l'application est ouverte. Elle se déclenche après deux mesures consécutives au-dessus du seuil, puis au plus une fois toutes les 5 minutes."/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

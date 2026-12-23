@@ -5,8 +5,19 @@ namespace RamOptimizer;
 /// <summary>Réglages enregistrés dans %APPDATA%\RamOptimizer\settings_winui.json.</summary>
 public sealed class Settings
 {
-    public string Theme { get; set; } = "system";   // system | light | dark
-    public string Backdrop { get; set; } = "mica";  // mica | acrylic
+    public int Version { get; set; } = 2;
+    public string Theme { get; set; } = "system";    // system | light | dark
+    public string Backdrop { get; set; } = "acrylic"; // acrylic | mica | none
+    public string Profile { get; set; } = "user";    // user | dev
+    public Dictionary<string, string> SvcOrig { get; set; } = new();
+
+    public bool AutoFree { get; set; }               // libération automatique de la RAM
+    public int AutoThreshold { get; set; } = 85;     // % de RAM utilisée qui déclenche la libération
+    public int AutoCooldown { get; set; } = 120;     // secondes minimum entre deux libérations
+
+    public bool Alerts { get; set; } = true;         // alerte de température
+    public int CpuLimit { get; set; } = 90;
+    public int GpuLimit { get; set; } = 85;
 
     static readonly string PathFile = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RamOptimizer", "settings_winui.json");
@@ -15,7 +26,12 @@ public sealed class Settings
 
     static Settings Load()
     {
-        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(PathFile)) ?? new(); }
+        try
+        {
+            var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(PathFile)) ?? new();
+            if (s.Version < 2) { s.Backdrop = "acrylic"; s.Version = 2; }  // nouveau rendu verre par défaut
+            return s;
+        }
         catch { return new(); }
     }
 
