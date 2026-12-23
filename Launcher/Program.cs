@@ -9,7 +9,7 @@ static class Program
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 
-    static void Main()
+    static void Main(string[] args)
     {
         try
         {
@@ -31,6 +31,7 @@ static class Program
             }
 
             var psi = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = dir };
+            foreach (var a in args) psi.ArgumentList.Add(a);
             psi.Environment["RAMOPT_LAUNCHER"] = Environment.ProcessPath ?? "";
             Process.Start(psi);
         }

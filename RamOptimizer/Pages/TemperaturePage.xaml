@@ -5,6 +5,7 @@
         <StackPanel Spacing="16" Padding="32,8,32,32">
             <TextBlock Text="Température et charge" Style="{StaticResource TitleTextBlockStyle}"/>
             <InfoBar x:Name="Problem" IsOpen="False" IsClosable="False" Severity="Warning"/>
+            <Button x:Name="PawnBtn" Content="Installer le pilote PawnIO" Visibility="Collapsed" Click="Pawn_Click"/>
             <Grid ColumnSpacing="16">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
                 <Border Style="{StaticResource GlassCard}">
@@ -27,6 +28,7 @@
                         <ProgressBar x:Name="GpuLoadBar" Maximum="100"/>
                         <TextBlock x:Name="GpuDetail" Opacity="0.7"/>
                         <Canvas x:Name="GpuChart" Height="80" SizeChanged="Chart_SizeChanged"/>
+                        <TextBlock x:Name="GpuOthers" Opacity="0.7" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
             </Grid>

@@ -21,11 +21,33 @@ public sealed partial class MainWindow : Window
         AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
         ApplyAppearance();
-        Sensors.Alert += msg => ShowAlert(msg);
+        Tray.Init(this);
+        Tray.OpenRequested += () => DispatcherQueue.TryEnqueue(ShowFromTray);
+        Tray.QuitRequested += () => DispatcherQueue.TryEnqueue(Quit);
+        Sensors.Alert += msg => { ShowAlert(msg); DispatcherQueue.TryEnqueue(() => Tray.Balloon("Température élevée", msg)); };
         AutoRam.Freed += msg => ShowAlert(msg, InfoBarSeverity.Informational);
-        Closed += (_, _) => { Sensors.Stop(); AutoRam.Stop(); };
+        // la croix réduit dans la zone de notification : mesures, alertes et libération automatique continuent
+        AppWindow.Closing += (_, a) =>
+        {
+            if (_quitting || !Settings.Current.CloseToTray) return;
+            a.Cancel = true;
+            AppWindow.Hide();
+            if (!_hintShown) { _hintShown = true; Tray.Balloon("RAM Optimizer", "L'application reste active ici. Clic droit sur l'icône pour quitter."); }
+        };
+        Closed += (_, _) => { Tray.Remove(); Sensors.Stop(); AutoRam.Stop(); };
         Nav.SelectedItem = Nav.MenuItems[0];
     }
+
+    bool _quitting, _hintShown;
+
+    public void ShowFromTray()
+    {
+        AppWindow.Show();
+        (AppWindow.Presenter as OverlappedPresenter)?.Restore();
+        Activate();
+    }
+
+    void Quit() { _quitting = true; Tray.Remove(); Sensors.Stop(); AutoRam.Stop(); Application.Current.Exit(); }
 
     public static string ActiveMaterial { get; private set; } = "";
 

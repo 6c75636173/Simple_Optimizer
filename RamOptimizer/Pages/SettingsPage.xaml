@@ -23,7 +23,9 @@
             <Border Style="{StaticResource GlassCard}">
                 <StackPanel Spacing="10">
                     <TextBlock Text="Démarrage" FontWeight="SemiBold"/>
-                    <ToggleSwitch x:Name="StartupSwitch" Header="Lancer au démarrage de Windows (droits administrateur)"
+                    <ToggleSwitch x:Name="TraySwitch" Header="Rester actif dans la zone de notification quand je ferme la fenêtre"
+                                  OnContent="Activé" OffContent="Désactivé" Toggled="Tray_Toggled"/>
+                    <ToggleSwitch x:Name="StartupSwitch" Header="Lancer au démarrage de Windows (droits administrateur, démarrage réduit dans la zone de notification)"
                                   OnContent="Activé" OffContent="Désactivé" Toggled="Startup_Toggled"/>
                     <TextBlock TextWrapping="Wrap" Opacity="0.7"
                                Text="Placez d'abord l'application à son emplacement définitif, par exemple C:\Program Files\RamOptimizer. Si vous la déplacez, désactivez puis réactivez cette option."/>

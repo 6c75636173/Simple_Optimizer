@@ -11,6 +11,8 @@ public sealed class Settings
     public string Profile { get; set; } = "user";    // user | dev
     public Dictionary<string, string> SvcOrig { get; set; } = new();
 
+    public bool CloseToTray { get; set; } = true;    // la croix réduit dans la zone de notification
+
     public bool AutoFree { get; set; }               // libération automatique de la RAM
     public int AutoThreshold { get; set; } = 85;     // % de RAM utilisée qui déclenche la libération
     public int AutoCooldown { get; set; } = 120;     // secondes minimum entre deux libérations

@@ -46,7 +46,13 @@ L'application crée une tâche planifiée qui démarre à l'ouverture de votre s
 
 ## Températures
 
-Les températures sont lues avec [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), qui installe temporairement un pilote de lecture des capteurs. Sur certains PC, Windows ou l'antivirus bloque ce pilote : la page Température l'indique alors. Les alertes ne s'affichent que si la fenêtre de l'application est ouverte.
+Les températures sont lues avec [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor). Pour le processeur, cette bibliothèque a besoin du pilote [PawnIO](https://pawnio.eu) : la page Température propose de l'installer (via winget) si besoin. Après l'installation, quittez l'application puis relancez-la.
+
+Si votre carte graphique NVIDIA n'est pas reconnue par la bibliothèque, l'application interroge `nvidia-smi`, livré avec le pilote NVIDIA. Sur un portable hybride, cela peut réveiller la carte : les mesures se font alors toutes les 10 secondes en arrière-plan, et toutes les 2 secondes quand la page Température est ouverte.
+
+## Zone de notification
+
+Fermer la fenêtre avec la croix réduit l'application dans la zone de notification : la libération automatique et les alertes de surchauffe continuent. Un clic sur l'icône rouvre la fenêtre ; un clic droit propose « Quitter ». Cette option se désactive dans les Paramètres. Lancée avec Windows, l'application démarre directement réduite.
 
 ## Précautions
 

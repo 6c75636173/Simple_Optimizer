@@ -12,6 +12,7 @@ public sealed partial class SettingsPage : Page
         InitializeComponent();
         Select(ThemeBox, Settings.Current.Theme);
         Select(BackdropBox, Settings.Current.Backdrop);
+        TraySwitch.IsOn = Settings.Current.CloseToTray;
         StartupSwitch.IsOn = Startup.Enabled();
         MaterialText.Text = "Matière active : " + MainWindow.ActiveMaterial;
         _loading = false;
@@ -37,5 +38,11 @@ public sealed partial class SettingsPage : Page
         if (Startup.Set(want)) { StartupMsg.Text = ""; return; }
         StartupMsg.Text = "Impossible de modifier la tâche de démarrage.";
         _loading = true; StartupSwitch.IsOn = !want; _loading = false;
+    }
+
+    void Tray_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        Settings.Current.CloseToTray = TraySwitch.IsOn; Settings.Current.Save();
     }
 }
