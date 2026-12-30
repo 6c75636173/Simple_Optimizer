@@ -48,6 +48,7 @@ public sealed partial class TweaksPage : Page
         var details = new StackPanel { Spacing = 4, Margin = new Thickness(0, 4, 0, 0) };
         details.Children.Add(Ui.Text("Ce que vous gagnez : " + t.Win));
         details.Children.Add(Ui.Text("Ce que vous perdez : " + t.Lose, false, 0.85));
+        if (t.HasBackup) left.Children.Add(Ui.Text("Valeurs d'origine mémorisées : « annuler » rétablit exactement l'état d'avant.", false, 0.6));
         left.Children.Add(new Expander { Header = "Détails", Content = details, HorizontalAlignment = HorizontalAlignment.Stretch });
 
         FrameworkElement right;
@@ -110,6 +111,21 @@ public sealed partial class TweaksPage : Page
         await Task.Run(() => { foreach (var t in todo) { try { t.Apply(); } catch (Exception ex) { errors.Add(t.Name + " : " + ex.Message); } } });
         await Build();
         Notify(errors.Count == 0 ? $"{todo.Count} réglage(s) appliqué(s). Certains demandent un redémarrage."
+                                 : "Terminé avec erreurs : " + string.Join(" ; ", errors),
+               errors.Count == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
+    }
+
+    async void RestoreAll_Click(object sender, RoutedEventArgs e)
+    {
+        var todo = _all.Where(t => t.HasBackup).ToList();
+        if (todo.Count == 0) { Notify("Aucun réglage à remettre : aucune valeur d'origine n'est mémorisée."); return; }
+        if (!await Ui.Ask(XamlRoot, "Tout remettre comme avant",
+            $"{todo.Count} réglage(s) retrouveront exactement leur état d'origine :\n\n" + string.Join("\n", todo.Select(t => "• " + t.Name)))) return;
+        Busy.IsActive = true;
+        var errors = new List<string>();
+        await Task.Run(() => { foreach (var t in todo) { try { t.Revert(); } catch (Exception ex) { errors.Add(t.Name + " : " + ex.Message); } } });
+        await Build();
+        Notify(errors.Count == 0 ? "Tout est remis comme avant. Certains réglages demandent un redémarrage."
                                  : "Terminé avec erreurs : " + string.Join(" ; ", errors),
                errors.Count == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
     }

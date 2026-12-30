@@ -12,6 +12,8 @@ public sealed partial class SettingsPage : Page
         InitializeComponent();
         Select(ThemeBox, Settings.Current.Theme);
         Select(BackdropBox, Settings.Current.Backdrop);
+        RepoBox.Text = Settings.Current.UpdateRepo;
+        VersionText.Text = "Version installée : " + Updater.Current.ToString(3);
         TraySwitch.IsOn = Settings.Current.CloseToTray;
         StartupSwitch.IsOn = Startup.Enabled();
         MaterialText.Text = "Matière active : " + MainWindow.ActiveMaterial;
@@ -44,5 +46,26 @@ public sealed partial class SettingsPage : Page
     {
         if (_loading) return;
         Settings.Current.CloseToTray = TraySwitch.IsOn; Settings.Current.Save();
+    }
+
+    void Repo_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (_loading) return;
+        Settings.Current.UpdateRepo = RepoBox.Text.Trim(); Settings.Current.Save();
+    }
+
+    async void Update_Click(object sender, RoutedEventArgs e)
+    {
+        string repo = Settings.Current.UpdateRepo;
+        if (!repo.Contains('/')) { UpdateMsg.Text = "Indiquez le dépôt sous la forme propriétaire/nom."; return; }
+        UpdateMsg.Text = "Vérification…";
+        try
+        {
+            var (newer, tag, url) = await Updater.CheckAsync(repo);
+            UpdateMsg.Text = newer ? $"Version {tag} disponible." : "Vous avez la dernière version.";
+            if (newer && await Ui.Ask(XamlRoot, "Mise à jour disponible", $"La version {tag} est disponible. Ouvrir la page de téléchargement ?"))
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex) { UpdateMsg.Text = "Vérification impossible : " + ex.Message; }
     }
 }

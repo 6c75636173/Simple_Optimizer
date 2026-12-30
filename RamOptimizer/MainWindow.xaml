@@ -18,13 +18,21 @@
                         IsBackButtonVisible="Collapsed" IsSettingsVisible="True"
                         SelectionChanged="Nav_SelectionChanged">
             <NavigationView.MenuItems>
+                <NavigationViewItemHeader Content="Surveillance"/>
                 <NavigationViewItem Content="Mémoire" Tag="memory"><NavigationViewItem.Icon><FontIcon Glyph="&#xE9D9;"/></NavigationViewItem.Icon></NavigationViewItem>
                 <NavigationViewItem Content="Processus" Tag="process"><NavigationViewItem.Icon><SymbolIcon Symbol="List"/></NavigationViewItem.Icon></NavigationViewItem>
                 <NavigationViewItem Content="Température" Tag="temp"><NavigationViewItem.Icon><SymbolIcon Symbol="Important"/></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="Batterie" Tag="battery"><NavigationViewItem.Icon><FontIcon Glyph="&#xE83F;"/></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="Historique" Tag="history"><NavigationViewItem.Icon><SymbolIcon Symbol="Calendar"/></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItemHeader Content="Maintenance"/>
                 <NavigationViewItem Content="Disque" Tag="disk"><NavigationViewItem.Icon><FontIcon Glyph="&#xEDA2;"/></NavigationViewItem.Icon></NavigationViewItem>
                 <NavigationViewItem Content="Nettoyage" Tag="cleanup"><NavigationViewItem.Icon><SymbolIcon Symbol="Delete"/></NavigationViewItem.Icon></NavigationViewItem>
                 <NavigationViewItem Content="Démarrage" Tag="startup"><NavigationViewItem.Icon><SymbolIcon Symbol="Play"/></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="Applications" Tag="apps"><NavigationViewItem.Icon><SymbolIcon Symbol="AllApps"/></NavigationViewItem.Icon></NavigationViewItem>
                 <NavigationViewItem Content="Tweaks" Tag="tweaks"><NavigationViewItem.Icon><SymbolIcon Symbol="Manage"/></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItemHeader Content="Analyse"/>
+                <NavigationViewItem Content="Diagnostic" Tag="diagnostic"><NavigationViewItem.Icon><SymbolIcon Symbol="Find"/></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="Conseils" Tag="advice"><NavigationViewItem.Icon><SymbolIcon Symbol="Help"/></NavigationViewItem.Icon></NavigationViewItem>
             </NavigationView.MenuItems>
             <Frame x:Name="PageFrame"/>
         </NavigationView>

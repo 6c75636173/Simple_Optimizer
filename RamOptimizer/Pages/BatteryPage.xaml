@@ -1,0 +1,72 @@
+<Page x:Class="RamOptimizer.Pages.BatteryPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer>
+        <StackPanel Spacing="16" Padding="32,8,32,32">
+            <TextBlock Text="Batterie" Style="{StaticResource TitleTextBlockStyle}"/>
+            <TextBlock x:Name="NoBattery" Text="Aucune batterie détectée sur cet appareil." Visibility="Collapsed" Opacity="0.7"/>
+            <StackPanel x:Name="Main" Spacing="16">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource GlassCard}">
+                        <StackPanel Spacing="10" HorizontalAlignment="Center">
+                            <Grid>
+                                <ProgressRing x:Name="Ring" Width="150" Height="150" IsIndeterminate="False" Maximum="100"/>
+                                <TextBlock x:Name="Pct" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                            <TextBlock x:Name="State" HorizontalAlignment="Center" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="Detail" HorizontalAlignment="Center" Opacity="0.7" TextAlignment="Center" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="1" Style="{StaticResource GlassCard}">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="Santé de la batterie" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="Health" FontSize="44" FontWeight="SemiBold" Text="–"/>
+                            <ProgressBar x:Name="HealthBar" Maximum="100"/>
+                            <TextBlock x:Name="HealthVerdict" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="HealthDetail" Opacity="0.7" TextWrapping="Wrap"/>
+                            <TextBlock Text="Capacité actuelle comparée à celle d'une batterie neuve." Opacity="0.5" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <Border Style="{StaticResource GlassCard}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Plan d'alimentation automatique" FontWeight="SemiBold"/>
+                        <ToggleSwitch x:Name="AutoPlan" Header="Changer de plan selon le branchement" OnContent="Activé" OffContent="Désactivé" Toggled="AutoPlan_Toggled"/>
+                        <StackPanel Orientation="Horizontal" Spacing="16">
+                            <ComboBox x:Name="PlanAc" Header="Sur secteur" Width="260" SelectionChanged="Plan_Changed"/>
+                            <ComboBox x:Name="PlanBat" Header="Sur batterie" Width="260" SelectionChanged="Plan_Changed"/>
+                        </StackPanel>
+                        <TextBlock x:Name="ActivePlan" Opacity="0.7"/>
+                        <TextBlock TextWrapping="Wrap" Opacity="0.6"
+                                   Text="Windows 11 propose souvent un seul plan : le curseur « Mode d'alimentation » des paramètres système joue alors ce rôle. Les plans supplémentaires se créent avec powercfg."/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource GlassCard}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Alertes et longévité" FontWeight="SemiBold"/>
+                        <ToggleSwitch x:Name="LowAlert" Header="Prévenir quand la batterie est faible" OnContent="Activé" OffContent="Désactivé" Toggled="Alerts_Changed"/>
+                        <NumberBox x:Name="LowLimit" Header="Seuil de batterie faible (%)" Minimum="5" Maximum="50" SpinButtonPlacementMode="Inline" Width="220" ValueChanged="Limit_Changed"/>
+                        <ToggleSwitch x:Name="ChargeAlert" Header="Rappeler de débrancher quand la charge est suffisante" OnContent="Activé" OffContent="Désactivé" Toggled="Alerts_Changed"/>
+                        <NumberBox x:Name="ChargeLimit" Header="Rappel à (%)" Minimum="50" Maximum="100" SpinButtonPlacementMode="Inline" Width="220" ValueChanged="Limit_Changed"/>
+                        <TextBlock TextWrapping="Wrap" Opacity="0.6"
+                                   Text="Garder la batterie entre 20 % et 80 % la ménage. Certains constructeurs (ASUS, Lenovo, Dell, HP...) proposent aussi une limite de charge dans leur propre application."/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource GlassCard}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Programmes les plus gourmands en ce moment" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="Drain" TextWrapping="Wrap"/>
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Button Content="Rapport de batterie détaillé" Click="Report_Click"/>
+                            <ProgressRing x:Name="Busy" IsActive="False" Width="22" Height="22"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

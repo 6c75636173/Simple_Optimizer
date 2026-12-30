@@ -21,6 +21,8 @@ public partial class App : Application
         if (!hidden) Window.Activate();
         Sensors.Start();
         AutoRam.Start();
+        PowerMonitor.Start();
+        History.Start();
         new Thread(() => { while (show.WaitOne()) Window.DispatcherQueue.TryEnqueue(Window.ShowFromTray); }) { IsBackground = true }.Start();
     }
 }

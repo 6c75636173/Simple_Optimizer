@@ -72,8 +72,18 @@ public sealed class Tweak
         }
     }
 
+    /// <summary>Mémorise les valeurs actuelles (registre et mode des services) avant toute modification.</summary>
+    TweakBackup Snapshot()
+    {
+        var b = new TweakBackup();
+        foreach (var r in Regs) b.Regs.Add(Backups.Capture(r.Hive, r.Key, r.Name));
+        foreach (var sv in Svcs) { var m = Svc.Mode(sv.Name); if (m != null) b.Svc[sv.Name] = m; }
+        return b;
+    }
+
     public void Apply()
     {
+        if (State() != true) Backups.Put(Id, Snapshot());  // déjà appliqué : on garde la sauvegarde d'origine
         foreach (var r in Regs) Reg.Set(r.Hive, r.Key, r.Name, Reg.FromJson(r.On)!);
         foreach (var s in Svcs.Where(s => Svc.Mode(s.Name) != null))
         {
@@ -85,6 +95,7 @@ public sealed class Tweak
 
     public void Revert()
     {
+        if (Backups.Get(Id) is { } b) { RevertExact(b); return; }
         foreach (var r in Regs)
         {
             var off = Reg.FromJson(r.Off);
@@ -97,6 +108,22 @@ public sealed class Tweak
         }
         if (CmdOff != null) Run.Checked(CmdOff);
     }
+
+    /// <summary>Remet exactement ce qui existait avant le tweak.</summary>
+    void RevertExact(TweakBackup b)
+    {
+        foreach (var r in b.Regs) Backups.Restore(r);
+        foreach (var (name, mode) in b.Svc)
+        {
+            if (mode == "boot") continue;
+            if (!Svc.SetMode(name, mode)) throw new InvalidOperationException("sc config refusé pour " + name);
+            if (mode.StartsWith("auto")) Svc.Start(name);
+        }
+        if (CmdOff != null) Run.Checked(CmdOff);
+        Backups.Remove(Id);
+    }
+
+    public bool HasBackup => Backups.Has(Id);
 
     public static List<Tweak> LoadAll()
     {

@@ -25,6 +25,7 @@ public sealed partial class MainWindow : Window
         Tray.OpenRequested += () => DispatcherQueue.TryEnqueue(ShowFromTray);
         Tray.QuitRequested += () => DispatcherQueue.TryEnqueue(Quit);
         Sensors.Alert += msg => { ShowAlert(msg); DispatcherQueue.TryEnqueue(() => Tray.Balloon("Température élevée", msg)); };
+        PowerMonitor.Notice += msg => { ShowAlert(msg); DispatcherQueue.TryEnqueue(() => Tray.Balloon("Batterie", msg)); };
         AutoRam.Freed += msg => ShowAlert(msg, InfoBarSeverity.Informational);
         // la croix réduit dans la zone de notification : mesures, alertes et libération automatique continuent
         AppWindow.Closing += (_, a) =>
@@ -34,8 +35,8 @@ public sealed partial class MainWindow : Window
             AppWindow.Hide();
             if (!_hintShown) { _hintShown = true; Tray.Balloon("RAM Optimizer", "L'application reste active ici. Clic droit sur l'icône pour quitter."); }
         };
-        Closed += (_, _) => { Tray.Remove(); Sensors.Stop(); AutoRam.Stop(); };
-        Nav.SelectedItem = Nav.MenuItems[0];
+        Closed += (_, _) => { Tray.Remove(); Sensors.Stop(); AutoRam.Stop(); PowerMonitor.Stop(); History.Stop(); };
+        Nav.SelectedItem = Nav.MenuItems.OfType<NavigationViewItem>().First();
     }
 
     bool _quitting, _hintShown;
@@ -47,7 +48,7 @@ public sealed partial class MainWindow : Window
         Activate();
     }
 
-    void Quit() { _quitting = true; Tray.Remove(); Sensors.Stop(); AutoRam.Stop(); Application.Current.Exit(); }
+    void Quit() { _quitting = true; Tray.Remove(); Sensors.Stop(); AutoRam.Stop(); PowerMonitor.Stop(); History.Stop(); Application.Current.Exit(); }
 
     public static string ActiveMaterial { get; private set; } = "";
 
@@ -74,13 +75,22 @@ public sealed partial class MainWindow : Window
         DispatcherQueue.TryEnqueue(() => { AlertBar.Severity = severity; AlertBar.Message = text; AlertBar.IsOpen = true; });
     }
 
+    /// <summary>Ouvre une page par son identifiant (utilisé par les conseils).</summary>
+    public void GoTo(string tag)
+    {
+        var item = Nav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i => (string)i.Tag == tag);
+        if (item != null) Nav.SelectedItem = item;
+    }
+
     void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         Type page = args.IsSettingsSelected ? typeof(SettingsPage)
             : (args.SelectedItem as NavigationViewItem)?.Tag switch
             {
-                "process" => typeof(ProcessPage), "temp" => typeof(TemperaturePage), "disk" => typeof(DiskPage), "cleanup" => typeof(CleanupPage),
-                "startup" => typeof(StartupPage), "tweaks" => typeof(TweaksPage), _ => typeof(MemoryPage)
+                "process" => typeof(ProcessPage), "temp" => typeof(TemperaturePage), "battery" => typeof(BatteryPage),
+                "history" => typeof(HistoryPage), "disk" => typeof(DiskPage), "cleanup" => typeof(CleanupPage),
+                "startup" => typeof(StartupPage), "apps" => typeof(AppsPage), "tweaks" => typeof(TweaksPage),
+                "diagnostic" => typeof(DiagnosticPage), "advice" => typeof(AdvicePage), _ => typeof(MemoryPage)
             };
         if (PageFrame.CurrentSourcePageType != page) PageFrame.Navigate(page);
     }

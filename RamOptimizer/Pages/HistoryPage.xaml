@@ -1,0 +1,30 @@
+<Page x:Class="RamOptimizer.Pages.HistoryPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer>
+        <StackPanel Spacing="12" Padding="32,8,32,32">
+            <TextBlock Text="Historique" Style="{StaticResource TitleTextBlockStyle}"/>
+            <Border Style="{StaticResource GlassCard}" Padding="16">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <ComboBox x:Name="Range" Width="170" SelectionChanged="Range_Changed">
+                        <ComboBoxItem Content="Dernière heure" Tag="1"/><ComboBoxItem Content="6 dernières heures" Tag="6"/><ComboBoxItem Content="24 dernières heures" Tag="24"/>
+                    </ComboBox>
+                    
+                    <TextBlock x:Name="Summary" VerticalAlignment="Center" Opacity="0.7"/>
+                </StackPanel>
+            </Border>
+            <InfoBar x:Name="Info" IsOpen="False" IsClosable="True"/>
+            <Border Style="{StaticResource GlassCard}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Mémoire utilisée (%)" FontWeight="SemiBold"/>
+                    <Canvas x:Name="RamChart" Height="110" SizeChanged="Chart_SizeChanged"/>
+                    <TextBlock x:Name="RamStats" Opacity="0.7"/>
+                    <TextBlock Text="Processeur (%)" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                    <Canvas x:Name="CpuChart" Height="110" SizeChanged="Chart_SizeChanged"/>
+                    <TextBlock x:Name="CpuStats" Opacity="0.7"/>
+                </StackPanel>
+            </Border>
+            <StackPanel x:Name="Host" Spacing="8"/>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

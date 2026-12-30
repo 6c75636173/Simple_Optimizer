@@ -16,6 +16,19 @@ public static class Reg
         catch { return null; }
     }
 
+    /// <summary>Valeur et type exacts ; null si la valeur n'existe pas.</summary>
+    public static (object Value, RegistryValueKind Kind)? GetRaw(string hive, string key, string name)
+    {
+        try
+        {
+            using var b = Base(hive); using var k = b.OpenSubKey(key);
+            if (k == null || !k.GetValueNames().Contains(name, StringComparer.OrdinalIgnoreCase)) return null;
+            var v = k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+            return v == null ? null : (v, k.GetValueKind(name));
+        }
+        catch { return null; }
+    }
+
     public static void Set(string hive, string key, string name, object value, RegistryValueKind? kind = null)
     {
         using var b = Base(hive); using var k = b.CreateSubKey(key, true);
@@ -57,6 +70,19 @@ public static class Reg
 
 public static class Run
 {
+    /// <summary>PowerShell sans fenêtre, sortie en UTF-8 ; renvoie (code, sortie).</summary>
+    public static (int Code, string Output) PowerShell(string script, int timeoutMs = 120000)
+    {
+        var psi = new ProcessStartInfo("powershell") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true,
+            RedirectStandardError = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };
+        foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+            "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $ErrorActionPreference='Continue'; " + script }) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        var read = p.StandardOutput.ReadToEndAsync();
+        if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } return (-1, ""); }
+        return (p.ExitCode, read.Result);
+    }
+
     /// <summary>Exécute une commande sans fenêtre ; renvoie (code, sortie).</summary>
     public static (int Code, string Output) Quiet(IEnumerable<string> cmd)
     {

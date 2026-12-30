@@ -32,6 +32,17 @@
                     <TextBlock x:Name="StartupMsg" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
                 </StackPanel>
             </Border>
+            <Border Style="{StaticResource GlassCard}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Mises à jour" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="VersionText" Opacity="0.7"/>
+                    <TextBox x:Name="RepoBox" Header="Dépôt GitHub des versions (propriétaire/nom)" PlaceholderText="exemple : lucas/ram-optimizer" Width="360" HorizontalAlignment="Left" TextChanged="Repo_Changed"/>
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Content="Vérifier les mises à jour" Click="Update_Click"/>
+                        <TextBlock x:Name="UpdateMsg" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

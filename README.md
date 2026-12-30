@@ -15,7 +15,13 @@ Réécriture de RAM Optimizer en C# avec WinUI 3 : interface native de Windows 1
 | 78 tweaks réversibles, profils Utilisateur et Développeur, point de restauration | Disponible |
 | Thème clair, sombre ou système, choix Mica ou acrylique | Disponible |
 | Démarrage de l'application avec Windows (droits administrateur, au choix) | Disponible |
-| Applications, diagnostic, historique et analyse | À porter depuis la version Python |
+| Batterie : état, santé, cycles, plan d'alimentation automatique, alertes de batterie faible et de charge, rapport | Disponible |
+| Applications préinstallées : retrait et restauration | Disponible |
+| Diagnostic : stabilité (journaux Windows), espace disque, santé SMART | Disponible |
+| Historique de la mémoire et du processeur sur 24 h, pics et programme en cause | Disponible |
+| Conseils personnalisés | Disponible |
+| Retour exact des tweaks aux valeurs d'origine (sauvegarde avant chaque changement) | Disponible |
+| Installateur et vérification des mises à jour | Disponible |
 
 ## Prérequis
 
@@ -26,6 +32,7 @@ Réécriture de RAM Optimizer en C# avec WinUI 3 : interface native de Windows 1
 
 1. Double-cliquez sur `build.bat` (une connexion Internet est nécessaire pour télécharger les composants).
 2. Récupérez `dist\RamOptimizer.exe` : c'est un fichier unique, à copier où vous voulez.
+3. Si [Inno Setup](https://jrsoftware.org/isinfo.php) est installé (`winget install JRSoftware.InnoSetup`), `build.bat` crée aussi `dist\RamOptimizer-Setup.exe`, un installateur qui place le programme dans `C:\Program Files\RamOptimizer`, ajoute un raccourci dans le menu Démarrer et une désinstallation propre (la tâche de démarrage est supprimée).
 
 Au premier lancement, le programme se décompresse dans `%LOCALAPPDATA%\RamOptimizer\app` (quelques secondes), puis démarre normalement. Pour le supprimer complètement, supprimez `RamOptimizer.exe` et ce dossier, ainsi que `%APPDATA%\RamOptimizer`.
 
@@ -53,6 +60,22 @@ Si votre carte graphique NVIDIA n'est pas reconnue par la bibliothèque, l'appli
 ## Zone de notification
 
 Fermer la fenêtre avec la croix réduit l'application dans la zone de notification : la libération automatique et les alertes de surchauffe continuent. Un clic sur l'icône rouvre la fenêtre ; un clic droit propose « Quitter ». Cette option se désactive dans les Paramètres. Lancée avec Windows, l'application démarre directement réduite.
+
+## Batterie
+
+La page Batterie lit l'état de la batterie et sa santé (capacité actuelle comparée à celle d'origine, cycles lorsque le portable les communique). Elle peut changer de plan d'alimentation selon le branchement, vous prévenir quand la batterie est faible et, si vous le souhaitez, vous rappeler de débrancher à 80 % pour ménager la batterie. Les rappels apparaissent aussi en notification quand la fenêtre est réduite.
+
+## Retour aux valeurs d'origine
+
+Avant chaque tweak, l'application mémorise les valeurs réelles du registre et des services (fichier `%APPDATA%\RamOptimizer\tweak_backup.json`). « Annuler » ou « Tout remettre comme avant » rétablit exactement cet état. Un tweak qui passe par une commande (veille du disque, hibernation, NTFS) revient à la valeur par défaut de Windows.
+
+## Mises à jour
+
+Dans les Paramètres, indiquez le dépôt GitHub qui publie vos versions (par exemple `nom/ram-optimizer`) : le bouton « Vérifier les mises à jour » compare le numéro de version (défini dans `RamOptimizer.csproj`) à la dernière « Release » et ouvre la page de téléchargement.
+
+## Avertissement SmartScreen
+
+Un programme non signé affiche « Windows a protégé votre PC » au premier lancement : cliquez sur « Informations complémentaires », puis « Exécuter quand même ». Pour l'éviter, il faut signer l'exécutable avec un certificat de signature de code (payant) ; la réputation auprès de SmartScreen se construit ensuite avec le nombre de téléchargements.
 
 ## Précautions
 

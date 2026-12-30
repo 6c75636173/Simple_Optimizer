@@ -12,6 +12,7 @@
                     </ComboBox>
                     <Button Content="Appliquer les recommandés" Style="{StaticResource AccentButtonStyle}" Click="Recommended_Click"/>
                     <Button Content="Point de restauration" Click="Restore_Click"/>
+                    <Button Content="Tout remettre comme avant" Click="RestoreAll_Click"/>
                     <Button Content="Redémarrer l'Explorateur" Click="Explorer_Click"/>
                     <ProgressRing x:Name="Busy" IsActive="False" Width="22" Height="22"/>
                 </StackPanel>

@@ -24,6 +24,19 @@ public static class Native
         return (s.ullTotalPhys, s.ullAvailPhys);
     }
 
+    /// <summary>Mesure de charge processeur indépendante (chaque appelant a la sienne).</summary>
+    public sealed class CpuMeter
+    {
+        long _idle, _total;
+        public double Read()
+        {
+            GetSystemTimes(out long idle, out long kernel, out long user);
+            long total = kernel + user, dTotal = total - _total, dIdle = idle - _idle;
+            _total = total; _idle = idle;
+            return dTotal <= 0 ? 0 : Math.Clamp(100.0 * (dTotal - dIdle) / dTotal, 0, 100);
+        }
+    }
+
     static long _idle, _total;
 
     /// <summary>Charge du processeur (0-100) depuis le dernier appel.</summary>
