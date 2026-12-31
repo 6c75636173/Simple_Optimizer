@@ -1,0 +1,55 @@
+name: Compiler et publier
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: Construire le programme et l'installateur
+        shell: cmd
+        run: build.bat < nul
+      - name: Vérifier le numéro de version et calculer les empreintes
+        shell: bash
+        run: |
+          v=$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' Directory.Build.props)
+          pwsh -NoProfile -Command "(Get-Item dist/RamOptimizer.exe).VersionInfo.FileVersion" | grep "^$v"
+          cd dist && rm -f *.pdb && sha256sum *.exe | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RamOptimizer
+          path: dist/
+
+  # Sur main : si le numéro en haut de CHANGELOG.md n'a pas encore été publié, la version sort toute seule.
+  publier:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: publier
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: RamOptimizer
+          path: publier
+      - name: Publier la version si elle est nouvelle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(sed -n 's/^## \([0-9][0-9.]*\).*/\1/p' CHANGELOG.md | head -1)
+          grep -q "<Version>$v</Version>" Directory.Build.props || { echo "::error::CHANGELOG.md annonce $v, mais Directory.Build.props a un autre numéro"; exit 1; }
+          if gh release view "v$v" >/dev/null 2>&1; then echo "v$v est déjà publiée"; exit 0; fi
+          awk '/^## /{n++} n==1' CHANGELOG.md | tail -n +2 > notes.md
+          gh release create "v$v" publier/* --target "$GITHUB_SHA" --title "RAM Optimizer $v" --notes-file notes.md

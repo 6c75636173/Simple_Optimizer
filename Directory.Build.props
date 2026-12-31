@@ -1,0 +1,7 @@
+<Project>
+  <!-- Numéro de version du programme et de l'installateur : c'est le seul endroit à modifier.
+       L'appli le compare à la dernière version publiée sur GitHub. -->
+  <PropertyGroup>
+    <Version>5.0.1</Version>
+  </PropertyGroup>
+</Project>

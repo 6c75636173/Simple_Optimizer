@@ -26,7 +26,6 @@ public sealed class Settings
     public int LowLimit { get; set; } = 20;
     public bool ChargeAlert { get; set; }            // rappel de débrancher à 80 %
     public int ChargeLimit { get; set; } = 80;
-    public string UpdateRepo { get; set; } = "";     // « propriétaire/dépôt » GitHub pour la vérification des mises à jour
 
     public bool Alerts { get; set; } = true;         // alerte de température
     public int CpuLimit { get; set; } = 90;

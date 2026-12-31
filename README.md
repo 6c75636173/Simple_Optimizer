@@ -1,92 +1,129 @@
-# RAM Optimizer (version WinUI 3)
+<div align="center">
 
-Réécriture de RAM Optimizer en C# avec WinUI 3 : interface native de Windows 11, fenêtre translucide (Mica ou acrylique) et cartes arrondies inspirées du style « verre ».
+<img src="RamOptimizer/Assets/logo.png" width="96" alt="">
 
-## État d'avancement
+# RAM Optimizer
 
-| Fonction | État |
+**Surveillez votre PC, faites le ménage et réglez Windows, avec un retour en arrière à chaque étape.**
+
+[![Télécharger](https://img.shields.io/badge/T%C3%A9l%C3%A9charger-RAM%20Optimizer-3D86FF?style=for-the-badge)](https://github.com/6c75636173/Simple_Optimizer/releases/latest)
+
+![Windows 10 et 11](https://img.shields.io/badge/Windows-10%20et%2011%20(64%20bits)-3D86FF)
+![C# et WinUI 3](https://img.shields.io/badge/C%23-WinUI%203-8B5CF6)
+![78 réglages réversibles](https://img.shields.io/badge/r%C3%A9glages-78%20r%C3%A9versibles-F97316)
+![Licence MIT](https://img.shields.io/badge/licence-MIT-22A35A)
+
+[Fonctions](#fonctions) · [Installation](#installation) · [Retour en arrière](#retour-en-arrière) · [Précautions](#précautions) · [Compiler](#compiler) · [Nouveautés](CHANGELOG.md)
+
+</div>
+
+## Fonctions
+
+### Surveiller
+
+| Page | Ce qu'elle montre |
 |---|---|
-| Mémoire et processeur en direct, libération de la mémoire, libération automatique à un seuil choisi | Disponible |
-| Température et charge du processeur et de la carte graphique, courbes, alertes de surchauffe | Disponible |
-| Processus : tri, priorité, fin de tâche (processus système protégés) | Disponible |
-| Analyse de l'espace disque, corbeille, optimisation (TRIM ou défragmentation) | Disponible |
-| Nettoyage (temporaires, caches, corbeille, etc.) | Disponible |
-| Démarrage : programmes et services lancés avec Windows | Disponible |
-| 78 tweaks réversibles, profils Utilisateur et Développeur, point de restauration | Disponible |
-| Thème clair, sombre ou système, choix Mica ou acrylique | Disponible |
-| Démarrage de l'application avec Windows (droits administrateur, au choix) | Disponible |
-| Batterie : état, santé, cycles, plan d'alimentation automatique, alertes de batterie faible et de charge, rapport | Disponible |
-| Applications préinstallées : retrait et restauration | Disponible |
-| Diagnostic : stabilité (journaux Windows), espace disque, santé SMART | Disponible |
-| Historique de la mémoire et du processeur sur 24 h, pics et programme en cause | Disponible |
-| Conseils personnalisés | Disponible |
-| Retour exact des tweaks aux valeurs d'origine (sauvegarde avant chaque changement) | Disponible |
-| Installateur et vérification des mises à jour | Disponible |
+| **Mémoire** | Mémoire et processeur en direct, libération à la demande ou à partir d'un seuil |
+| **Processus** | Les logiciels ouverts, leur priorité, et la fin de tâche. Les processus de Windows sont protégés |
+| **Température** | Processeur et carte graphique, avec courbes et alerte de surchauffe |
+| **Batterie** | Santé, cycles, plan d'alimentation selon le branchement, rappel à 80 % |
+| **Historique** | 24 heures de mémoire et de processeur, avec le logiciel responsable des pics |
 
-## Prérequis
+### Entretenir
 
-- Windows 10 (1809) ou Windows 11, 64 bits
-- [Visual Studio 2022](https://visualstudio.microsoft.com/) avec la charge de travail « Développement .NET Desktop », ou le [SDK .NET 8](https://dotnet.microsoft.com/download)
+| Page | Ce qu'elle fait |
+|---|---|
+| **Disque** | Trouve ce qui prend de la place, optimise le disque (TRIM ou défragmentation) |
+| **Nettoyage** | Fichiers temporaires, caches et corbeille |
+| **Démarrage** | Programmes et services lancés avec Windows. Rien n'est désinstallé |
+| **Applications** | Retire les applis préinstallées, et peut les remettre |
+| **Tweaks** | 78 réglages de Windows : vie privée, mémoire, interface, services, jeux. Chacun indique ce qu'il apporte et ce qu'il fait perdre |
 
-## Créer le programme (un seul fichier)
+### Comprendre
 
-1. Double-cliquez sur `build.bat` (une connexion Internet est nécessaire pour télécharger les composants).
-2. Récupérez `dist\RamOptimizer.exe` : c'est un fichier unique, à copier où vous voulez.
-3. Si [Inno Setup](https://jrsoftware.org/isinfo.php) est installé (`winget install JRSoftware.InnoSetup`), `build.bat` crée aussi `dist\RamOptimizer-Setup.exe`, un installateur qui place le programme dans `C:\Program Files\RamOptimizer`, ajoute un raccourci dans le menu Démarrer et une désinstallation propre (la tâche de démarrage est supprimée).
+| Page | Ce qu'elle fait |
+|---|---|
+| **Diagnostic** | Plantages, espace disque et santé des disques (SMART) |
+| **Conseils** | Ce qui mérite votre attention sur ce PC |
 
-Au premier lancement, le programme se décompresse dans `%LOCALAPPDATA%\RamOptimizer\app` (quelques secondes), puis démarre normalement. Pour le supprimer complètement, supprimez `RamOptimizer.exe` et ce dossier, ainsi que `%APPDATA%\RamOptimizer`.
+L'interface suit Windows 11 : fenêtre translucide, thème clair ou sombre.
 
-Vous pouvez aussi ouvrir `RamOptimizer\RamOptimizer.csproj` dans Visual Studio pour développer, en x64.
+> [!NOTE]
+> Libérer la mémoire a un **effet temporaire** : Windows la gère déjà bien et recharge ce dont il a besoin. C'est utile avant un gros logiciel, pas toutes les cinq minutes.
 
-## En cas d'erreur `MSB4062` (Pri.Tasks.dll introuvable)
+## Installation
 
-Cette erreur signifie que les outils de génération de ressources de Windows App SDK manquent. Le projet les télécharge normalement par NuGet. Si l'erreur persiste, installez [Visual Studio 2022 Community](https://visualstudio.microsoft.com/) avec la charge de travail « Développement .NET Desktop », ouvrez `RamOptimizer\RamOptimizer.csproj`, choisissez la configuration Release et la plateforme x64, puis « Générer ».
+**Il vous faut** Windows 10 (version 1809 ou plus récente) ou Windows 11, en 64 bits.
 
-## Lancer avec Windows
+1. Téléchargez `RamOptimizer.exe` dans la [dernière version](https://github.com/6c75636173/Simple_Optimizer/releases/latest).
+2. Placez-le dans un dossier définitif, de préférence `C:\Program Files\RamOptimizer`.
+3. Lancez-le et acceptez les droits administrateur : ils servent à modifier les réglages de Windows.
 
-1. Copiez `RamOptimizer.exe` à son emplacement définitif, de préférence `C:\Program Files\RamOptimizer\`.
-2. Ouvrez l'application, puis Paramètres, et activez « Lancer au démarrage de Windows ».
+Le premier lancement prend quelques secondes de plus, le temps de préparer les fichiers. L'appli n'est pas signée : Windows peut afficher un avertissement (« Informations complémentaires », puis « Exécuter quand même »).
 
-L'application crée une tâche planifiée qui démarre à l'ouverture de votre session, avec les droits administrateur et sans fenêtre de confirmation. Désactivez l'option pour la supprimer. Rien n'est activé par défaut.
+**Pour la mettre à jour** : Paramètres, puis **Vérifier les mises à jour**. La page de téléchargement s'ouvre, l'installation reste manuelle.
 
-Évitez un dossier modifiable sans droits administrateur, comme Téléchargements : un autre programme pourrait y remplacer le fichier et obtenir ainsi les droits administrateur.
+**Lancer avec Windows** : l'option est dans les Paramètres, éteinte au départ. Fermer la fenêtre garde l'appli près de l'horloge ; un clic droit sur l'icône propose **Quitter**.
 
-## Températures
+<details>
+<summary>Supprimer complètement l'appli</summary>
+<br>
 
-Les températures sont lues avec [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor). Pour le processeur, cette bibliothèque a besoin du pilote [PawnIO](https://pawnio.eu) : la page Température propose de l'installer (via winget) si besoin. Après l'installation, quittez l'application puis relancez-la.
+1. Dans les Paramètres, désactivez « Lancer au démarrage de Windows », puis quittez l'appli.
+2. Supprimez `RamOptimizer.exe`, `%LOCALAPPDATA%\RamOptimizer` et `%APPDATA%\RamOptimizer`.
 
-Si votre carte graphique NVIDIA n'est pas reconnue par la bibliothèque, l'application interroge `nvidia-smi`, livré avec le pilote NVIDIA. Sur un portable hybride, cela peut réveiller la carte : les mesures se font alors toutes les 10 secondes en arrière-plan, et toutes les 2 secondes quand la page Température est ouverte.
+Ce dernier dossier contient la sauvegarde de vos réglages d'origine : annulez vos tweaks **avant** de l'effacer.
 
-## Zone de notification
+</details>
 
-Fermer la fenêtre avec la croix réduit l'application dans la zone de notification : la libération automatique et les alertes de surchauffe continuent. Un clic sur l'icône rouvre la fenêtre ; un clic droit propose « Quitter ». Cette option se désactive dans les Paramètres. Lancée avec Windows, l'application démarre directement réduite.
+## Retour en arrière
 
-## Batterie
+Avant chaque tweak, l'appli note la vraie valeur du registre et des services sur votre PC. **Annuler**, ou **Tout remettre comme avant**, rétablit exactement cet état. Elle propose aussi de créer un point de restauration.
 
-La page Batterie lit l'état de la batterie et sa santé (capacité actuelle comparée à celle d'origine, cycles lorsque le portable les communique). Elle peut changer de plan d'alimentation selon le branchement, vous prévenir quand la batterie est faible et, si vous le souhaitez, vous rappeler de débrancher à 80 % pour ménager la batterie. Les rappels apparaissent aussi en notification quand la fenêtre est réduite.
-
-## Retour aux valeurs d'origine
-
-Avant chaque tweak, l'application mémorise les valeurs réelles du registre et des services (fichier `%APPDATA%\RamOptimizer\tweak_backup.json`). « Annuler » ou « Tout remettre comme avant » rétablit exactement cet état. Un tweak qui passe par une commande (veille du disque, hibernation, NTFS) revient à la valeur par défaut de Windows.
-
-## Mises à jour
-
-Dans les Paramètres, indiquez le dépôt GitHub qui publie vos versions (par exemple `nom/ram-optimizer`) : le bouton « Vérifier les mises à jour » compare le numéro de version (défini dans `RamOptimizer.csproj`) à la dernière « Release » et ouvre la page de téléchargement.
-
-## Avertissement SmartScreen
-
-Un programme non signé affiche « Windows a protégé votre PC » au premier lancement : cliquez sur « Informations complémentaires », puis « Exécuter quand même ». Pour l'éviter, il faut signer l'exécutable avec un certificat de signature de code (payant) ; la réputation auprès de SmartScreen se construit ensuite avec le nombre de téléchargements.
+Seule exception : les réglages qui passent par une commande (veille du disque, hibernation, NTFS) reviennent à la valeur par défaut de Windows.
 
 ## Précautions
 
-- Le programme demande les droits administrateur à chaque lancement.
-- Vérifiez chaque élément avant de l'envoyer à la corbeille ; l'espace n'est libéré qu'une fois la corbeille vidée.
-- Un antivirus peut signaler à tort un programme que vous venez de construire. Ne l'autorisez que si vous connaissez son code.
+- Lisez ce que chaque tweak fait perdre avant de l'activer : certains coupent une fonction, comme l'impression ou la recherche.
+- Vérifiez les fichiers avant de les envoyer à la corbeille. L'espace n'est libéré qu'une fois la corbeille vidée.
+- Ne laissez pas l'appli dans Téléchargements si elle démarre avec Windows : un autre programme pourrait remplacer le fichier et obtenir les droits administrateur.
 
-## Structure
+## Températures
 
-- `RamOptimizer/MainWindow.*` : fenêtre, navigation, thème et matière
-- `RamOptimizer/Pages/` : pages Mémoire, Disque et Paramètres
-- `RamOptimizer/Native.cs`, `DiskTools.cs`, `Startup.cs`, `Settings.cs` : logique
-- `RamOptimizer/Assets/` : logo, icône et liste des tweaks
-- `Launcher/` : lanceur qui produit l'exe unique
+Elles sont lues avec [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor). Pour le processeur, il faut le pilote [PawnIO](https://pawnio.eu) : la page Température propose de l'installer. Relancez ensuite l'appli.
+
+Si votre carte NVIDIA n'est pas reconnue, l'appli interroge `nvidia-smi`. Sur un portable à deux cartes graphiques, cela peut réveiller la carte : la mesure se fait alors toutes les 10 secondes, et toutes les 2 secondes quand la page est ouverte.
+
+## Compiler
+
+Il faut le [SDK .NET 8](https://dotnet.microsoft.com/download) et une connexion Internet. Double-cliquez sur `build.bat` : le programme arrive dans `dist\RamOptimizer.exe`. Si [Inno Setup](https://jrsoftware.org/isinfo.php) est installé, l'installateur `dist\RamOptimizer-Setup.exe` est créé aussi.
+
+Pour développer, ouvrez `RamOptimizer\RamOptimizer.csproj` dans Visual Studio 2022, en x64.
+
+**Publier une version** : changez le numéro dans `Directory.Build.props`, ajoutez une section avec le même numéro en haut de `CHANGELOG.md`, puis envoyez sur `main`. GitHub construit et publie le reste.
+
+<details>
+<summary>Erreur <code>MSB4062</code> (Pri.Tasks.dll introuvable)</summary>
+<br>
+
+Les outils de Windows App SDK manquent. Installez [Visual Studio 2022 Community](https://visualstudio.microsoft.com/) avec la charge de travail « Développement .NET Desktop », ouvrez le projet, choisissez **Release** et **x64**, puis « Générer ».
+
+</details>
+
+<details>
+<summary>Organisation du code</summary>
+<br>
+
+| Dossier ou fichier | Rôle |
+|---|---|
+| `RamOptimizer/Pages/` | Une page par fonction |
+| `RamOptimizer/MainWindow.*` | Fenêtre, navigation et thème |
+| `RamOptimizer/*.cs` | Logique : mémoire, processus, disque, tweaks, capteurs, mises à jour |
+| `RamOptimizer/Assets/` | Logo, liste des tweaks et des applications |
+| `Launcher/` | Lanceur qui réunit tout dans un seul exe |
+
+</details>
+
+## Licence
+
+[MIT](LICENSE).

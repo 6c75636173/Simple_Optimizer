@@ -1,6 +1,7 @@
 ﻿#define MyApp "RAM Optimizer"
 #define MyExe "RamOptimizer.exe"
-#define MyVersion "1.0.0"
+; Lu dans le programme construit : le numéro se change dans Directory.Build.props
+#define MyVersion GetVersionNumbersString(AddBackslash(SourcePath) + "dist\" + MyExe)
 
 [Setup]
 AppId={{B7C0F1D2-5A3E-4C71-9E0B-2D4F6A8C1E35}
